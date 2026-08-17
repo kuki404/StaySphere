@@ -43,6 +43,13 @@ public class StaySphereWebApplicationFactory : WebApplicationFactory<Program>, I
         Environment.SetEnvironmentVariable("Jwt__Audience", "StaySphere.Client");
         Environment.SetEnvironmentVariable("Cors__AllowedOrigins__0", "http://localhost:5235");
 
+        // Explicitly blank, overriding appsettings.json's local-dev default: AddCachingExtensions
+        // only registers the Redis L2 when this is non-empty, and the test environment has no
+        // Redis container. Without this override, every write path that invalidates the cache
+        // (e.g. ReservationService.CreateAsync) throws RedisConnectionException and the request
+        // fails with a 500 — a real bug this exact override caught the first time these tests ran.
+        Environment.SetEnvironmentVariable("Redis__ConnectionString", "");
+
         // High enough that a test exercising "5 failed attempts -> lockout" isn't itself rate
         // limited before it gets there — BookIt/TaskFlow/ShopSphere's pattern.
         Environment.SetEnvironmentVariable("RateLimiting__Auth__PermitLimit", "1000");

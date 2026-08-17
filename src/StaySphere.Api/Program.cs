@@ -1,7 +1,11 @@
 using StaySphere.Api.Extensions;
 using StaySphere.Api.Features.Auth;
+using StaySphere.Api.Features.Reservations;
 using StaySphere.Api.Middleware;
+using StaySphere.Application.Services;
+using StaySphere.Infrastructure.Caching;
 using StaySphere.Infrastructure.Seed;
+using StaySphere.Infrastructure.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,6 +17,10 @@ builder.AddIdentityAndAuth();
 builder.AddRateLimiting();
 builder.AddCorsPolicy();
 builder.AddAppHealthChecks();
+builder.AddCaching();
+
+builder.Services.AddSingleton<AvailabilityCache>();
+builder.Services.AddScoped<IReservationService, ReservationService>();
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -60,6 +68,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapAuth();
+app.MapReservations();
 
 app.MapAppHealthChecks();
 
