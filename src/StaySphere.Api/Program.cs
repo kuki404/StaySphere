@@ -2,12 +2,15 @@ using StaySphere.Api.Extensions;
 using StaySphere.Api.Features.Auth;
 using StaySphere.Api.Features.Housekeeping;
 using StaySphere.Api.Features.Maintenance;
+using StaySphere.Api.Features.Payments;
 using StaySphere.Api.Features.Reservations;
 using StaySphere.Api.Features.Scheduling;
 using StaySphere.Api.Middleware;
+using StaySphere.Application.Abstractions;
 using StaySphere.Application.Services;
 using StaySphere.Infrastructure.Caching;
 using StaySphere.Infrastructure.Hubs;
+using StaySphere.Infrastructure.Payments;
 using StaySphere.Infrastructure.Seed;
 using StaySphere.Infrastructure.Services;
 
@@ -28,6 +31,8 @@ builder.Services.AddScoped<IReservationService, ReservationService>();
 builder.Services.AddScoped<IHousekeepingService, HousekeepingService>();
 builder.Services.AddScoped<IMaintenanceService, MaintenanceService>();
 builder.Services.AddScoped<ISchedulingService, SchedulingService>();
+builder.Services.AddScoped<IFolioService, FolioService>();
+builder.Services.AddSingleton<IPaymentGateway, SimulatedPaymentGateway>();
 builder.Services.AddSignalR();
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
@@ -80,6 +85,7 @@ app.MapReservations();
 app.MapHousekeeping();
 app.MapMaintenance();
 app.MapScheduling();
+app.MapPayments();
 app.MapHub<HousekeepingHub>("/hubs/housekeeping");
 
 app.MapAppHealthChecks();

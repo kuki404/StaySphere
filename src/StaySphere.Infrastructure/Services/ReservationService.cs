@@ -143,11 +143,47 @@ public class ReservationService(StaySphereDbContext db, AvailabilityCache availa
     public async Task<Result> ConfirmAsync(Guid reservationId, CancellationToken ct = default) =>
         await ApplyTransitionAsync(reservationId, r => r.Confirm(), ct);
 
-    public async Task<Result> CheckInAsync(Guid reservationId, CancellationToken ct = default) =>
-        await ApplyTransitionAsync(reservationId, r => r.CheckIn(), ct);
+    public async Task<Result> CheckInAsync(Guid reservationId, CancellationToken ct = default)
+    {
+        var result = await ApplyTransitionAsync(reservationId, r => r.CheckIn(), ct);
+        if (!result.Succeeded)
+        {
+            return result;
+        }
 
-    public async Task<Result> CheckOutAsync(Guid reservationId, CancellationToken ct = default) =>
-        await ApplyTransitionAsync(reservationId, r => r.CheckOut(), ct);
+        // "Opened at check-in" per the plan's domain model — a folio must exist before any charge
+        // (including the night audit's nightly room charge) can be posted against this stay.
+        var alreadyHasFolio = await db.Folios.AsNoTracking().AnyAsync(f => f.ReservationId == reservationId, ct);
+        if (!alreadyHasFolio)
+        {
+            var reservation = await db.Reservations.AsNoTracking().FirstAsync(r => r.Id == reservationId, ct);
+            var property = await db.Properties.AsNoTracking().FirstAsync(p => p.Id == reservation.PropertyId, ct);
+            db.Folios.Add(Folio.Open(reservation.TenantId, reservationId, property.Currency));
+            await db.SaveChangesAsync(ct);
+        }
+
+        return Result.Success();
+    }
+
+    public async Task<Result> CheckOutAsync(Guid reservationId, CancellationToken ct = default)
+    {
+        var result = await ApplyTransitionAsync(reservationId, r => r.CheckOut(), ct);
+        if (!result.Succeeded)
+        {
+            return result;
+        }
+
+        // Closed at check-out regardless of balance — a hotel commonly checks a guest out with a
+        // balance still due (invoiced later), rather than blocking checkout on payment.
+        var folio = await db.Folios.FirstOrDefaultAsync(f => f.ReservationId == reservationId, ct);
+        if (folio is not null && !folio.IsClosed)
+        {
+            folio.Close();
+            await db.SaveChangesAsync(ct);
+        }
+
+        return Result.Success();
+    }
 
     public async Task<Result> CancelAsync(Guid reservationId, CancellationToken ct = default)
     {
