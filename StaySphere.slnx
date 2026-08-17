@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/StaySphere.Domain/StaySphere.Domain.csproj" />
+    <Project Path="src/StaySphere.Application/StaySphere.Application.csproj" />
+    <Project Path="src/StaySphere.Infrastructure/StaySphere.Infrastructure.csproj" />
+    <Project Path="src/StaySphere.Api/StaySphere.Api.csproj" />
+    <Project Path="src/StaySphere.Web/StaySphere.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/StaySphere.UnitTests/StaySphere.UnitTests.csproj" />
+    <Project Path="tests/StaySphere.IntegrationTests/StaySphere.IntegrationTests.csproj" />
+  </Folder>
+</Solution>

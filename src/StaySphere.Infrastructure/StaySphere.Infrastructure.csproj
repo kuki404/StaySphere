@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Needed for IHttpContextAccessor (tenant resolution) and IHubContext&lt;T&gt; (SignalR broadcasts). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Hybrid" />
+    <PackageReference Include="Microsoft.Extensions.Caching.StackExchangeRedis" />
+    <!-- Configuration.* / Hosting.Abstractions / Configuration.UserSecrets are NOT referenced
+         explicitly here: the FrameworkReference to Microsoft.AspNetCore.App above already supplies
+         them transitively, and the SDK's package-pruning check (NU1510) treats a redundant
+         explicit reference as a restore-time warning, which TreatWarningsAsErrors turns into a
+         hard failure. -->
+    <PackageReference Include="OpenTelemetry.Instrumentation.EntityFrameworkCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\StaySphere.Domain\StaySphere.Domain.csproj" />
+    <ProjectReference Include="..\StaySphere.Application\StaySphere.Application.csproj" />
+  </ItemGroup>
+
+  <!-- Api and Infrastructure share this UserSecretsId so the EF design-time factory (which runs
+       from Infrastructure) reads the same secret store as the running Api process. -->
+  <PropertyGroup>
+    <UserSecretsId>a4e1f8c2-9d3b-4c7a-8f21-6b5e0d9c3a17</UserSecretsId>
+  </PropertyGroup>
+
+</Project>

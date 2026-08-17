@@ -1,0 +1,90 @@
+services:
+  db:
+    container_name: staysphere-db
+    image: mcr.microsoft.com/mssql/server:2025-latest
+    restart: unless-stopped
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD}
+      MSSQL_PID: Developer
+    ports:
+      # Loopback-only: the database is reachable only from this machine. Port 1436 avoids
+      # colliding with BookIt (1433), TaskFlow (1434) and ShopSphere (1435) if all four run at once.
+      - "127.0.0.1:1436:1433"
+    volumes:
+      - staysphere_sqlserver_data:/var/opt/mssql
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' || exit 1"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # L2 cache behind HybridCache (see StaySphere.Infrastructure/Caching) — feature code never talks
+  # to a Redis client directly, only to HybridCache. No password: loopback-only bind, dev-shaped
+  # deployment. A production deployment would put this behind auth and TLS.
+  redis:
+    container_name: staysphere-redis
+    image: redis:8-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6380:6379"
+    volumes:
+      - staysphere_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  api:
+    container_name: staysphere-api
+    build:
+      context: .
+      dockerfile: src/StaySphere.Api/Dockerfile
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      Sql__Host: db
+      Sql__Port: "1433"
+      Sql__Database: StaySphere
+      Sql__Password: ${MSSQL_SA_PASSWORD}
+      Redis__ConnectionString: redis:6379
+      Jwt__Issuer: StaySphere.Api
+      Jwt__Audience: StaySphere.Client
+      Jwt__AccessTokenMinutes: "15"
+      Jwt__Secret: ${JWT_SECRET}
+      Cors__AllowedOrigins__0: http://localhost:5235
+    ports:
+      - "127.0.0.1:5101:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    container_name: staysphere-web
+    build:
+      context: .
+      dockerfile: src/StaySphere.Web/Dockerfile
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      Api__BaseUrl: http://api:8080
+    ports:
+      - "127.0.0.1:5235:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  staysphere_sqlserver_data:
+  staysphere_redis_data:
