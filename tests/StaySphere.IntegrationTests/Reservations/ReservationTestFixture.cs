@@ -22,8 +22,12 @@ public static class ReservationTestFixture
         Guid TenantId, Guid PropertyId, Guid RoomTypeId, Guid RatePlanId, Guid RoomId, Guid UserId,
         string AccessToken, HttpClient AuthenticatedClient);
 
+    public static Task<Context> CreateAsync(
+        StaySphereWebApplicationFactory factory, int allotment, DateOnly firstNight, int nightCount, CancellationToken ct) =>
+        CreateAsync(factory, allotment, firstNight, nightCount, StaffRole.Receptionist, ct);
+
     public static async Task<Context> CreateAsync(
-        StaySphereWebApplicationFactory factory, int allotment, DateOnly firstNight, int nightCount, CancellationToken ct)
+        StaySphereWebApplicationFactory factory, int allotment, DateOnly firstNight, int nightCount, StaffRole role, CancellationToken ct)
     {
         var client = factory.CreateClient();
 
@@ -59,10 +63,11 @@ public static class ReservationTestFixture
             var room = Room.Create(auth.TenantId, property.Id, roomType.Id, "101", floor: 1);
             db.Rooms.Add(room);
 
-            // Receptionist outranks both Housekeeper and Maintenance in StaffRole's ordering, so
-            // this single assignment satisfies every ">=" resource check the housekeeping and
-            // maintenance endpoints use, without needing a role-per-test fixture variant.
-            db.StaffAssignments.Add(StaffAssignment.Create(auth.TenantId, property.Id, auth.UserId, StaffRole.Receptionist));
+            // Default role is Receptionist, which outranks both Housekeeper and Maintenance in
+            // StaffRole's ordering — enough for every ">=" check the reservations/housekeeping/
+            // maintenance endpoints use. Scheduling endpoints require Manager/Accountant, so those
+            // tests pass a higher role explicitly.
+            db.StaffAssignments.Add(StaffAssignment.Create(auth.TenantId, property.Id, auth.UserId, role));
 
             await db.SaveChangesAsync(ct);
 

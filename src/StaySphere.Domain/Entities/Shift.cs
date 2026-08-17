@@ -16,6 +16,9 @@ public class Shift : IHasTenant
     public const int MaxShiftHours = 16;
     public const int MinimumRestHours = 8;
 
+    /// <summary>EU Working Time Directive ceiling, averaged weekly. Checked by SchedulingService across an employee's shifts for the calendar week — this entity has no visibility into siblings, only its own duration.</summary>
+    public const double MaxWeeklyHours = 48;
+
     public Guid Id { get; private set; }
     public Guid TenantId { get; private set; }
     public Guid PropertyId { get; private set; }

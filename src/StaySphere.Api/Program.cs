@@ -3,6 +3,7 @@ using StaySphere.Api.Features.Auth;
 using StaySphere.Api.Features.Housekeeping;
 using StaySphere.Api.Features.Maintenance;
 using StaySphere.Api.Features.Reservations;
+using StaySphere.Api.Features.Scheduling;
 using StaySphere.Api.Middleware;
 using StaySphere.Application.Services;
 using StaySphere.Infrastructure.Caching;
@@ -26,6 +27,7 @@ builder.Services.AddSingleton<AvailabilityCache>();
 builder.Services.AddScoped<IReservationService, ReservationService>();
 builder.Services.AddScoped<IHousekeepingService, HousekeepingService>();
 builder.Services.AddScoped<IMaintenanceService, MaintenanceService>();
+builder.Services.AddScoped<ISchedulingService, SchedulingService>();
 builder.Services.AddSignalR();
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
@@ -77,6 +79,7 @@ app.MapAuth();
 app.MapReservations();
 app.MapHousekeeping();
 app.MapMaintenance();
+app.MapScheduling();
 app.MapHub<HousekeepingHub>("/hubs/housekeeping");
 
 app.MapAppHealthChecks();
