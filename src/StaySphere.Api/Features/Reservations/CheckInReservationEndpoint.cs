@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using StaySphere.Api.Extensions;
 using Microsoft.AspNetCore.Authorization;
 using StaySphere.Application.Services;
 using StaySphere.Domain.Enums;

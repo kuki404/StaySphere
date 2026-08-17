@@ -18,7 +18,9 @@ namespace StaySphere.IntegrationTests.Reservations;
 /// </summary>
 public static class ReservationTestFixture
 {
-    public sealed record Context(Guid TenantId, Guid PropertyId, Guid RoomTypeId, Guid RatePlanId, HttpClient AuthenticatedClient);
+    public sealed record Context(
+        Guid TenantId, Guid PropertyId, Guid RoomTypeId, Guid RatePlanId, Guid RoomId, Guid UserId,
+        string AccessToken, HttpClient AuthenticatedClient);
 
     public static async Task<Context> CreateAsync(
         StaySphereWebApplicationFactory factory, int allotment, DateOnly firstNight, int nightCount, CancellationToken ct)
@@ -31,7 +33,7 @@ public static class ReservationTestFixture
         registerResponse.EnsureSuccessStatusCode();
         var auth = await registerResponse.Content.ReadFromJsonAsync<AuthResponse>(ct);
 
-        Guid propertyId, roomTypeId, ratePlanId;
+        Guid propertyId, roomTypeId, ratePlanId, roomId;
 
         using (var scope = factory.Services.CreateScope())
         {
@@ -54,6 +56,12 @@ public static class ReservationTestFixture
                     auth.TenantId, property.Id, roomType.Id, firstNight.AddDays(i), allotment));
             }
 
+            var room = Room.Create(auth.TenantId, property.Id, roomType.Id, "101", floor: 1);
+            db.Rooms.Add(room);
+
+            // Receptionist outranks both Housekeeper and Maintenance in StaffRole's ordering, so
+            // this single assignment satisfies every ">=" resource check the housekeeping and
+            // maintenance endpoints use, without needing a role-per-test fixture variant.
             db.StaffAssignments.Add(StaffAssignment.Create(auth.TenantId, property.Id, auth.UserId, StaffRole.Receptionist));
 
             await db.SaveChangesAsync(ct);
@@ -61,6 +69,7 @@ public static class ReservationTestFixture
             propertyId = property.Id;
             roomTypeId = roomType.Id;
             ratePlanId = ratePlan.Id;
+            roomId = room.Id;
         }
 
         // Re-login: the token minted at registration doesn't know about the StaffAssignment
@@ -69,6 +78,6 @@ public static class ReservationTestFixture
         // with the original token attached, matching how the real Blazor client attaches it.
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
 
-        return new Context(auth.TenantId, propertyId, roomTypeId, ratePlanId, client);
+        return new Context(auth.TenantId, propertyId, roomTypeId, ratePlanId, roomId, auth.UserId, auth.AccessToken, client);
     }
 }
