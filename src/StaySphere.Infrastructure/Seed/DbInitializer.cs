@@ -71,7 +71,7 @@ public static class DbInitializer
         }
         db.RoomTypeInventories.AddRange(inventory);
 
-        // One demo user per role, all sharing the password "Demo123!" per the login page's
+        // One demo user per role, all sharing the password "Demo12345678!" per the login page's
         // seeded-demo-buttons pattern (BookIt/ShopSphere/TaskFlow all do this).
         var roles = new[]
         {
@@ -84,6 +84,11 @@ public static class DbInitializer
         {
             var user = new ApplicationUser
             {
+                // IdentityUser<Guid> does NOT auto-generate Id in its constructor (unlike the
+                // string-keyed IdentityUser, which defaults to a new GUID string) — leaving this
+                // unset means every seeded user gets the same Guid.Empty, which collides on the
+                // first insert into a table with a unique index on UserId.
+                Id = Guid.NewGuid(),
                 UserName = $"{localPart}@{slug}.local",
                 Email = $"{localPart}@{slug}.local",
                 EmailConfirmed = true,
@@ -91,7 +96,18 @@ public static class DbInitializer
                 DisplayName = $"{tenantName} {role}"
             };
 
-            await userManager.CreateAsync(user, "Demo123!");
+            // Must satisfy AddIdentityCore's RequiredLength = 12 (see Api/Extensions) — a shorter
+            // demo password fails Identity's validation and CreateAsync silently returns without
+            // inserting a row, which produced a real bug here: every "seeded" login then 401'd
+            // because the user row never existed.
+            var createResult = await userManager.CreateAsync(user, "Demo12345678!");
+            if (!createResult.Succeeded)
+            {
+                throw new InvalidOperationException(
+                    $"Failed to seed demo user {user.Email}: " +
+                    string.Join("; ", createResult.Errors.Select(e => e.Description)));
+            }
+
             db.StaffAssignments.Add(StaffAssignment.Create(tenant.Id, property.Id, user.Id, role));
         }
 

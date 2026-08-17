@@ -45,6 +45,7 @@ public class StaySphereDbContext(DbContextOptions<StaySphereDbContext> options, 
     public DbSet<FolioCharge> FolioCharges => Set<FolioCharge>();
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
