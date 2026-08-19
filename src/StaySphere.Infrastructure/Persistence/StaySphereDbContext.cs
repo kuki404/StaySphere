@@ -46,6 +46,7 @@ public class StaySphereDbContext(DbContextOptions<StaySphereDbContext> options, 
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<NightAuditRun> NightAuditRuns => Set<NightAuditRun>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

@@ -469,6 +469,38 @@ namespace StaySphere.Infrastructure.Persistence.Migrations
                     b.ToTable("MaintenanceTickets", (string)null);
                 });
 
+            modelBuilder.Entity("StaySphere.Domain.Entities.NightAuditRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("BusinessDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("CompletedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("NoShowsFlagged")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("PropertyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("RoomChargesPosted")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PropertyId", "BusinessDate")
+                        .IsUnique();
+
+                    b.ToTable("NightAuditRuns", (string)null);
+                });
+
             modelBuilder.Entity("StaySphere.Domain.Entities.Payment", b =>
                 {
                     b.Property<Guid>("Id")
