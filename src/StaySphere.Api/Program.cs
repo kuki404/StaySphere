@@ -27,6 +27,7 @@ builder.AddRateLimiting();
 builder.AddCorsPolicy();
 builder.AddAppHealthChecks();
 builder.AddCaching();
+builder.AddObservability();
 
 builder.Services.AddSingleton<AvailabilityCache>();
 builder.Services.AddScoped<IReservationService, ReservationService>();

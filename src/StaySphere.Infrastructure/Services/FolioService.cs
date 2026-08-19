@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using StaySphere.Application.Abstractions;
 using StaySphere.Application.Common;
 using StaySphere.Application.Dtos;
@@ -6,11 +7,12 @@ using StaySphere.Application.Services;
 using StaySphere.Domain.Entities;
 using StaySphere.Domain.Enums;
 using StaySphere.Domain.Exceptions;
+using StaySphere.Infrastructure.Observability;
 using StaySphere.Infrastructure.Persistence;
 
 namespace StaySphere.Infrastructure.Services;
 
-public class FolioService(StaySphereDbContext db, IPaymentGateway gateway) : IFolioService
+public class FolioService(StaySphereDbContext db, IPaymentGateway gateway, ILogger<FolioService> logger) : IFolioService
 {
     public async Task<Result<FolioDto>> GetByIdAsync(Guid folioId, CancellationToken ct = default)
     {
@@ -57,6 +59,10 @@ public class FolioService(StaySphereDbContext db, IPaymentGateway gateway) : IFo
 
     public async Task<Result<PaymentDto>> TakePaymentAsync(TakePaymentRequest request, string idempotencyKey, CancellationToken ct = default)
     {
+        using var activity = ActivitySources.Payments.StartActivity("payments.take");
+        activity?.SetTag("folio.id", request.FolioId);
+        activity?.SetTag("payment.method", request.Method);
+
         if (string.IsNullOrWhiteSpace(idempotencyKey))
         {
             return Result<PaymentDto>.Failure("An Idempotency-Key header is required.");
@@ -106,6 +112,8 @@ public class FolioService(StaySphereDbContext db, IPaymentGateway gateway) : IFo
             // again against an ambiguous first attempt.
             payment.MarkFailed($"timeout: {ex.Message}");
             await db.SaveChangesAsync(ct);
+            logger.PaymentGatewayTimeout(request.FolioId, idempotencyKey);
+            activity?.SetTag("outcome", "timeout");
             return Result<PaymentDto>.Failure("The payment gateway timed out. Please retry with the same request.", ResultErrorType.Conflict);
         }
 
@@ -119,6 +127,17 @@ public class FolioService(StaySphereDbContext db, IPaymentGateway gateway) : IFo
         }
 
         await db.SaveChangesAsync(ct);
+
+        if (gatewayResult.Succeeded)
+        {
+            logger.PaymentCaptured(payment.Id, request.FolioId, balance.Amount, balance.Currency);
+            activity?.SetTag("outcome", "captured");
+        }
+        else
+        {
+            logger.PaymentDeclined(request.FolioId, gatewayResult.FailureReason ?? "unknown");
+            activity?.SetTag("outcome", "declined");
+        }
 
         return gatewayResult.Succeeded
             ? Result<PaymentDto>.Success(ToDto(payment))

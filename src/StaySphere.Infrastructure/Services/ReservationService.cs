@@ -1,9 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using StaySphere.Application.Common;
 using StaySphere.Application.Dtos;
 using StaySphere.Application.Services;
 using StaySphere.Domain.Entities;
 using StaySphere.Infrastructure.Caching;
+using StaySphere.Infrastructure.Observability;
 using StaySphere.Infrastructure.Persistence;
 
 namespace StaySphere.Infrastructure.Services;
@@ -17,10 +19,16 @@ namespace StaySphere.Infrastructure.Services;
 /// requested, the range was not fully available for every night and the whole transaction rolls
 /// back — no partial booking, no read-then-write gap for two concurrent requests to race through.
 /// </summary>
-public class ReservationService(StaySphereDbContext db, AvailabilityCache availabilityCache) : IReservationService
+public class ReservationService(
+    StaySphereDbContext db, AvailabilityCache availabilityCache, ILogger<ReservationService> logger) : IReservationService
 {
     public async Task<Result<ReservationDto>> CreateAsync(CreateReservationRequest request, CancellationToken ct = default)
     {
+        using var activity = ActivitySources.Reservations.StartActivity("reservations.create");
+        activity?.SetTag("property.id", request.PropertyId);
+        activity?.SetTag("room_type.id", request.RoomTypeId);
+        activity?.SetTag("room_count", request.RoomCount);
+
         var roomType = await db.RoomTypes.AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == request.RoomTypeId && r.PropertyId == request.PropertyId, ct);
         if (roomType is null)
@@ -58,6 +66,8 @@ public class ReservationService(StaySphereDbContext db, AvailabilityCache availa
             if (soldRows != nights.Count)
             {
                 await transaction.RollbackAsync(ct);
+                logger.ReservationRejectedNotAvailable(request.PropertyId, request.RoomTypeId);
+                activity?.SetTag("outcome", "not_available");
                 return Result<ReservationDto>.Failure(
                     "The requested room type is not available for every night of this stay.", ResultErrorType.Conflict);
             }
@@ -86,6 +96,10 @@ public class ReservationService(StaySphereDbContext db, AvailabilityCache availa
             await transaction.CommitAsync(ct);
 
             await availabilityCache.InvalidateAsync(request.PropertyId, ct);
+
+            logger.ReservationCreated(reservation.Id, request.PropertyId, request.RoomTypeId, nights.Count);
+            activity?.SetTag("outcome", "created");
+            activity?.SetTag("reservation.id", reservation.Id);
 
             var dto = new ReservationDto(
                 reservation.Id, reservation.ConfirmationCode, reservation.PropertyId, reservation.RoomTypeId,
