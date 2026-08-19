@@ -1,0 +1,125 @@
+# ==============================================================================================
+# Azure DevOps pipeline — reference template.
+#
+# WHAT THIS IS
+# The same stages as .github/workflows/ci.yml (restore → build → unit tests → integration tests →
+# Docker image build), written in Azure Pipelines YAML. It is kept in the repo to document how
+# this solution would be built on Azure DevOps; it is not connected to a live Azure DevOps
+# organisation.
+#
+# THIS PIPELINE DOES NOT RUN AUTOMATICALLY — `trigger: none` and `pr: none` below disable both CI
+# and PR builds. Restore the commented-out branch filters to turn it on.
+#
+# NO SECRETS, NO VARIABLE GROUP, NO SERVICE CONTAINER — unlike BookIt/TaskFlow/ShopSphere's
+# templates (which pull a SQL Server SA password and a JWT signing key from a Library variable
+# group into a `resources.containers` service), StaySphereWebApplicationFactory starts its own
+# disposable SQL Server via Testcontainers.MsSql and generates a throwaway SA password and JWT
+# signing key in-process for every test run (see tests/StaySphere.IntegrationTests/
+# StaySphereWebApplicationFactory.cs). There is nothing to configure in Azure DevOps before
+# activating this pipeline beyond STEP 1 below.
+#
+# ----------------------------------------------------------------------------------------------
+# HOW TO ACTIVATE IT (one step, in the Azure DevOps web UI)
+#
+# STEP 1 — Create the pipeline
+#   Pipelines → New pipeline → GitHub (or Azure Repos) → pick this repository →
+#   "Existing Azure Pipelines YAML file" → select /azure-pipelines.yml.
+#
+# STEP 2 — Enable the trigger
+#   Uncomment the `trigger:` / `pr:` blocks below and commit.
+#
+# ----------------------------------------------------------------------------------------------
+# WHAT WOULD BE ADDED FOR A REAL DEPLOYMENT (deliberately not included here)
+#   - A `Deploy` stage using a `deployment:` job with an Environment, so approvals and gates apply.
+#   - A service connection (Pipelines → Service connections) for Azure Container Registry / Azure
+#     Web App — credentials live in the connection, never in YAML.
+#   - `docker push` to a registry, tagged with $(Build.BuildId), replacing the local-only build.
+#   - `dotnet ef migrations bundle` to produce a self-contained migration executable, run against
+#     the target database as a separate, approvable step rather than migrating on app startup.
+#   - Repository secrets (a Library variable group, padlocked) if that deploy step needs its own
+#     credentials — e.g. a production JWT signing key or connection string. None of the CI stages
+#     below need one.
+# ==============================================================================================
+
+# Disabled on purpose — this template never queues a build by itself.
+trigger: none
+pr: none
+
+# To activate, replace the two lines above with:
+# trigger:
+#   branches:
+#     include: [main]
+# pr:
+#   branches:
+#     include: [main]
+
+pool:
+  vmImage: "ubuntu-latest"
+
+variables:
+  buildConfiguration: "Release"
+  dotnetVersion: "10.0.x"
+
+stages:
+  - stage: BuildAndTest
+    displayName: "Build and test"
+    jobs:
+      - job: Build
+        displayName: "Restore, build, test"
+
+        steps:
+          - task: UseDotNet@2
+            displayName: "Install .NET SDK"
+            inputs:
+              version: $(dotnetVersion)
+
+          # StaySphere.slnx — the XML solution format. There is no "StaySphere.sln" in this repo.
+          - script: dotnet restore StaySphere.slnx
+            displayName: "dotnet restore"
+
+          # Directory.Build.props sets TreatWarningsAsErrors, so any new analyzer warning fails
+          # the build here rather than accumulating silently.
+          - script: dotnet build StaySphere.slnx --no-restore --configuration $(buildConfiguration)
+            displayName: "dotnet build"
+
+          - script: >-
+              dotnet test tests/StaySphere.UnitTests/StaySphere.UnitTests.csproj
+              --no-build --configuration $(buildConfiguration)
+              --logger trx --results-directory $(Agent.TempDirectory)
+            displayName: "Unit tests"
+
+          # Microsoft-hosted Ubuntu agents have Docker available natively, which is all
+          # Testcontainers needs to start its own SQL Server 2025 container per test run — no
+          # `resources.containers` service, no externally-supplied connection string.
+          - script: >-
+              dotnet test tests/StaySphere.IntegrationTests/StaySphere.IntegrationTests.csproj
+              --no-build --configuration $(buildConfiguration)
+              --logger trx --results-directory $(Agent.TempDirectory)
+            displayName: "Integration tests"
+
+          # Publishes results even when tests fail — otherwise a red build shows no detail of
+          # which test broke.
+          - task: PublishTestResults@2
+            displayName: "Publish test results"
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: "VSTest"
+              testResultsFiles: "**/*.trx"
+              searchFolder: $(Agent.TempDirectory)
+
+  - stage: DockerBuild
+    displayName: "Build container images"
+    dependsOn: BuildAndTest
+    jobs:
+      - job: BuildImages
+        steps:
+          # Build context is the repo root (not each Dockerfile's folder) because both projects
+          # reference sibling projects and the root Directory.Packages.props.
+          #
+          # Images are built and discarded — nothing is pushed, so no registry service connection
+          # is required. Adding `docker push` is where a service connection would come in.
+          - script: docker build -f src/StaySphere.Api/Dockerfile -t staysphere-api:$(Build.BuildId) .
+            displayName: "Build Api image"
+
+          - script: docker build -f src/StaySphere.Web/Dockerfile -t staysphere-web:$(Build.BuildId) .
+            displayName: "Build Web image"

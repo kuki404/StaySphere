@@ -1,0 +1,77 @@
+# ==============================================================================================
+# CI pipeline — restore, build, unit tests, integration tests, Docker images.
+#
+# THIS WORKFLOW DOES NOT RUN AUTOMATICALLY.
+# The trigger is `workflow_dispatch` (manual button) only, so nothing runs on push or PR. It is
+# included as a working, reviewable reference pipeline rather than an always-on build. To turn it
+# into a real CI, uncomment the `push:` / `pull_request:` block below — nothing else changes.
+#
+# NO REPOSITORY SECRETS ARE NEEDED AT ALL — the one genuine simplification Testcontainers buys
+# over BookIt/TaskFlow/ShopSphere's CI: those three run integration tests against a SQL Server
+# *service container* wired to repository secrets (MSSQL_SA_PASSWORD, JWT_SECRET), which means a
+# preflight job checking those secrets exist. StaySphereWebApplicationFactory instead starts its
+# own disposable SQL Server via Testcontainers.MsSql and generates its own throwaway SA password
+# and JWT signing key in-process (see tests/StaySphere.IntegrationTests/
+# StaySphereWebApplicationFactory.cs) — every value here lives and dies inside one test run, on
+# every GitHub-hosted runner and every contributor's machine, with nothing to configure first.
+# ==============================================================================================
+
+name: CI
+
+on:
+  # Manual trigger only: Actions tab → "CI" → "Run workflow".
+  workflow_dispatch:
+
+  # Uncomment to make this a real, automatic CI pipeline:
+  # push:
+  #   branches: [main]
+  # pull_request:
+  #   branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      # StaySphere.slnx — the XML solution format, not "StaySphere.sln"; that file does not exist.
+      - name: Restore
+        run: dotnet restore StaySphere.slnx
+
+      # Directory.Build.props sets TreatWarningsAsErrors, so any new analyzer warning fails here.
+      - name: Build
+        run: dotnet build StaySphere.slnx --no-restore --configuration Release
+
+      - name: Unit tests
+        run: dotnet test tests/StaySphere.UnitTests/StaySphere.UnitTests.csproj --no-build --configuration Release --logger "console;verbosity=normal"
+
+      # GitHub-hosted Ubuntu runners have Docker available natively, which is all Testcontainers
+      # needs to start its own SQL Server 2025 container per test run — no `services:` block, no
+      # externally-supplied connection string, nothing else to configure.
+      - name: Integration tests
+        run: dotnet test tests/StaySphere.IntegrationTests/StaySphere.IntegrationTests.csproj --no-build --configuration Release --logger "console;verbosity=normal"
+
+  # Proves both Dockerfiles still build from a clean checkout. Images are built and thrown away —
+  # nothing is pushed to a registry, so no registry credentials are needed anywhere.
+  docker-build:
+    runs-on: ubuntu-latest
+    needs: build-and-test
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Build context is the repo root (not the Dockerfile's folder) because both projects
+      # reference sibling projects and the root Directory.Packages.props.
+      - name: Build Api image
+        run: docker build -f src/StaySphere.Api/Dockerfile -t staysphere-api:ci .
+
+      - name: Build Web image
+        run: docker build -f src/StaySphere.Web/Dockerfile -t staysphere-web:ci .
