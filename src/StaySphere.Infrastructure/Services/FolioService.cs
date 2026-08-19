@@ -25,6 +25,17 @@ public class FolioService(StaySphereDbContext db, IPaymentGateway gateway, ILogg
         return Result<FolioDto>.Success(await BuildDtoAsync(folio, ct));
     }
 
+    public async Task<Result<FolioDto>> GetByReservationIdAsync(Guid reservationId, CancellationToken ct = default)
+    {
+        var folio = await db.Folios.AsNoTracking().FirstOrDefaultAsync(f => f.ReservationId == reservationId, ct);
+        if (folio is null)
+        {
+            return Result<FolioDto>.Failure("This reservation has no folio yet — it opens at check-in.", ResultErrorType.NotFound);
+        }
+
+        return Result<FolioDto>.Success(await BuildDtoAsync(folio, ct));
+    }
+
     public async Task<Result<FolioChargeDto>> AddChargeAsync(AddChargeRequest request, CancellationToken ct = default)
     {
         if (!Enum.TryParse<FolioChargeType>(request.ChargeType, out var chargeType))

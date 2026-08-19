@@ -7,6 +7,9 @@ public interface IFolioService
 {
     Task<Result<FolioDto>> GetByIdAsync(Guid folioId, CancellationToken ct = default);
 
+    /// <summary>Returns NotFound when the reservation hasn't checked in yet — the folio only exists from check-in onward (see ReservationService.CheckInAsync).</summary>
+    Task<Result<FolioDto>> GetByReservationIdAsync(Guid reservationId, CancellationToken ct = default);
+
     Task<Result<FolioChargeDto>> AddChargeAsync(AddChargeRequest request, CancellationToken ct = default);
 
     /// <summary>

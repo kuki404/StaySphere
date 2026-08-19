@@ -13,6 +13,10 @@ public static class SchedulingEndpoints
     {
         var group = app.MapGroup("/api/scheduling");
 
+        group.MapGet("/employees", GetEmployees)
+            .Produces<IReadOnlyList<EmployeeDto>>()
+            .Produces(StatusCodes.Status403Forbidden);
+
         group.MapPost("/shifts", CreateShift)
             .Produces<ShiftDto>(StatusCodes.Status201Created)
             .Produces(StatusCodes.Status409Conflict)
@@ -37,6 +41,18 @@ public static class SchedulingEndpoints
         group.MapGet("/labour-cost", GetLabourCost)
             .Produces<IReadOnlyList<LabourCostDto>>()
             .Produces(StatusCodes.Status403Forbidden);
+    }
+
+    private static async Task<IResult> GetEmployees(
+        Guid propertyId, ISchedulingService service,
+        IAuthorizationService authorizationService, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!await authorizationService.IsAuthorizedForPropertyAsync(user, propertyId, StaffRole.Manager))
+        {
+            return TypedResults.Forbid();
+        }
+
+        return TypedResults.Ok(await service.GetEmployeesAsync(propertyId, ct));
     }
 
     // Manager minimum: rota planning and payroll-adjacent numbers are not a front-desk concern.

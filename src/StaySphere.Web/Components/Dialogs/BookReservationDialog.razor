@@ -1,0 +1,78 @@
+<MudDialog>
+    <DialogContent>
+        @if (confirmationCode is not null)
+        {
+            <MudAlert Severity="Severity.Success" Class="mb-3">
+                Booked! Confirmation code <strong>@confirmationCode</strong>.
+            </MudAlert>
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Class="mb-4" Color="Color.Secondary">
+                @RoomType.RoomTypeName · @CheckInDate.ToString("MMM d") – @CheckOutDate.ToString("MMM d, yyyy")
+                · @RoomType.PricePerNight.ToString("0.##") @RoomType.Currency / night
+            </MudText>
+
+            <MudNumericField T="int" Label="Rooms" @bind-Value="roomCount" Min="1" Max="@Math.Max(1, RoomType.MinAvailable)" Class="mb-3" />
+            <MudTextField T="string" Label="Guest first name" @bind-Value="firstName" Class="mb-3" />
+            <MudTextField T="string" Label="Guest last name" @bind-Value="lastName" Class="mb-3" />
+            <MudTextField T="string" Label="Guest email" @bind-Value="email" InputType="InputType.Email" Class="mb-3" />
+
+            @if (errorMessage is not null)
+            {
+                <MudAlert Severity="Severity.Error">@errorMessage</MudAlert>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (confirmationCode is not null)
+        {
+            <MudButton Color="Color.Primary" OnClick="Close">Done</MudButton>
+        }
+        else
+        {
+            <MudButton OnClick="Cancel">Cancel</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SubmitAsync" Disabled="submitting">Book</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public RoomTypeAvailabilityDto RoomType { get; set; } = default!;
+    [Parameter] public Guid PropertyId { get; set; }
+    [Parameter] public Guid RatePlanId { get; set; }
+    [Parameter] public DateOnly CheckInDate { get; set; }
+    [Parameter] public DateOnly CheckOutDate { get; set; }
+    [Inject] private StaySphereApiClient Api { get; set; } = default!;
+
+    private int roomCount = 1;
+    private string firstName = string.Empty;
+    private string lastName = string.Empty;
+    private string email = string.Empty;
+    private string? errorMessage;
+    private string? confirmationCode;
+    private bool submitting;
+
+    private async Task SubmitAsync()
+    {
+        submitting = true;
+        errorMessage = null;
+
+        var request = new CreateReservationRequest(
+            PropertyId, RoomType.RoomTypeId, RatePlanId, CheckInDate, CheckOutDate, roomCount, firstName, lastName, email);
+        var (reservation, error) = await Api.CreateReservationAsync(request);
+        submitting = false;
+
+        if (reservation is null)
+        {
+            errorMessage = error ?? "Booking failed.";
+            return;
+        }
+
+        confirmationCode = reservation.ConfirmationCode;
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+    private void Close() => MudDialog.Close(DialogResult.Ok(true));
+}

@@ -20,6 +20,11 @@ public static class PaymentsEndpoints
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status403Forbidden);
 
+        group.MapGet("/by-reservation/{reservationId:guid}", GetFolioByReservation)
+            .Produces<FolioDto>()
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status403Forbidden);
+
         group.MapPost("/{id:guid}/charges", AddCharge)
             .Produces<FolioChargeDto>(StatusCodes.Status201Created)
             .Produces(StatusCodes.Status403Forbidden);
@@ -40,6 +45,23 @@ public static class PaymentsEndpoints
         Guid id, IFolioService service, IAuthorizationService authorizationService, ClaimsPrincipal user, CancellationToken ct)
     {
         var result = await service.GetByIdAsync(id, ct);
+        if (!result.Succeeded)
+        {
+            return result.ToProblem();
+        }
+
+        if (!await authorizationService.IsAuthorizedForPropertyAsync(user, result.Value!.PropertyId, StaffRole.Receptionist))
+        {
+            return TypedResults.Forbid();
+        }
+
+        return TypedResults.Ok(result.Value);
+    }
+
+    private static async Task<IResult> GetFolioByReservation(
+        Guid reservationId, IFolioService service, IAuthorizationService authorizationService, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var result = await service.GetByReservationIdAsync(reservationId, ct);
         if (!result.Succeeded)
         {
             return result.ToProblem();

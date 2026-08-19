@@ -1,0 +1,63 @@
+@page "/register"
+@layout Layout.MainLayout
+@inject StaySphereApiClient Api
+@inject AuthSession Session
+@inject NavigationManager Navigation
+
+<PageTitle>Register – StaySphere</PageTitle>
+<HeadContent><meta name="robots" content="noindex" /></HeadContent>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
+    <MudPaper Class="pa-8" Elevation="2">
+        <MudText Typo="Typo.h4" Class="mb-1">Register your hotel group</MudText>
+        <MudText Typo="Typo.body2" Class="mb-6" Color="Color.Secondary">
+            Creates a new tenant with you as its first user. Adding a property and more staff comes next.
+        </MudText>
+
+        <MudTextField T="string" Label="Hotel group name" @bind-Value="tenantName" Class="mb-3" />
+        <MudTextField T="string" Label="Your name" @bind-Value="displayName" Class="mb-3" />
+        <MudTextField T="string" Label="Email" @bind-Value="email" Class="mb-3" InputType="InputType.Email" />
+        <MudTextField T="string" Label="Password" @bind-Value="password" Class="mb-3" InputType="InputType.Password"
+                      HelperText="At least 12 characters." />
+
+        @if (errorMessage is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-3">@errorMessage</MudAlert>
+        }
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" OnClick="RegisterAsync" Disabled="submitting">
+            Register
+        </MudButton>
+
+        <MudText Typo="Typo.body2" Class="mt-6">
+            Already have an account? <MudLink Href="/login">Log in</MudLink>
+        </MudText>
+    </MudPaper>
+</MudContainer>
+
+@code {
+    private string tenantName = string.Empty;
+    private string displayName = string.Empty;
+    private string email = string.Empty;
+    private string password = string.Empty;
+    private string? errorMessage;
+    private bool submitting;
+
+    private async Task RegisterAsync()
+    {
+        submitting = true;
+        errorMessage = null;
+
+        var (auth, error) = await Api.RegisterAsync(new RegisterRequest(tenantName, displayName, email, password));
+        submitting = false;
+
+        if (auth is null)
+        {
+            errorMessage = error ?? "Registration failed.";
+            return;
+        }
+
+        await Session.SetAsync(auth);
+        Navigation.NavigateTo("/", forceLoad: false);
+    }
+}

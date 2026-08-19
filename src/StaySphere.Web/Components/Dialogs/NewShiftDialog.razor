@@ -1,0 +1,77 @@
+<MudDialog>
+    <DialogContent>
+        <MudSelect T="Guid" Label="Employee" @bind-Value="employeeId" Class="mb-3">
+            @foreach (var employee in Employees)
+            {
+                <MudSelectItem Value="employee.Id">@employee.DisplayName (@employee.Position)</MudSelectItem>
+            }
+        </MudSelect>
+        <MudTextField T="string" Label="Position for this shift" @bind-Value="position" Class="mb-3" />
+        <MudDatePicker Label="Date" @bind-Date="shiftDate" Class="mb-3" />
+        <MudGrid>
+            <MudItem xs="6"><MudTimePicker Label="Start" @bind-Time="startTime" /></MudItem>
+            <MudItem xs="6"><MudTimePicker Label="End" @bind-Time="endTime" /></MudItem>
+        </MudGrid>
+
+        @if (errorMessage is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@errorMessage</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SubmitAsync" Disabled="submitting">Add shift</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Guid PropertyId { get; set; }
+    [Parameter] public IReadOnlyList<EmployeeDto> Employees { get; set; } = [];
+    [Inject] private StaySphereApiClient Api { get; set; } = default!;
+
+    private Guid employeeId;
+    private string position = string.Empty;
+    private DateTime? shiftDate = DateTime.Today.AddDays(1);
+    private TimeSpan? startTime = new(9, 0, 0);
+    private TimeSpan? endTime = new(17, 0, 0);
+    private string? errorMessage;
+    private bool submitting;
+
+    protected override void OnParametersSet()
+    {
+        if (employeeId == Guid.Empty && Employees.Count > 0)
+        {
+            employeeId = Employees[0].Id;
+            position = Employees[0].Position;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (employeeId == Guid.Empty || shiftDate is null || startTime is null || endTime is null)
+        {
+            errorMessage = "All fields are required.";
+            return;
+        }
+
+        submitting = true;
+        errorMessage = null;
+
+        var start = shiftDate.Value.Date + startTime.Value;
+        var end = shiftDate.Value.Date + endTime.Value;
+        var request = new CreateShiftRequest(PropertyId, employeeId, start, end, position);
+        var (success, error) = await Api.CreateShiftAsync(request);
+        submitting = false;
+
+        if (!success)
+        {
+            errorMessage = error ?? "Could not add shift.";
+            return;
+        }
+
+        MudDialog.Close(DialogResult.Ok(true));
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}

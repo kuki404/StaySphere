@@ -1,0 +1,125 @@
+@page "/availability"
+@attribute [Authorize]
+@inject StaySphereApiClient Api
+@inject PropertyState PropertyState
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Availability – StaySphere</PageTitle>
+<HeadContent><meta name="robots" content="noindex" /></HeadContent>
+
+<MudText Typo="Typo.h4" Class="mb-4">Availability</MudText>
+
+<MudPaper Class="pa-4 mb-4 ss-tile" Elevation="1">
+    <MudGrid>
+        <MudItem xs="12" sm="4">
+            <MudDatePicker Label="Check-in" @bind-Date="checkInDate" MinDate="DateTime.Today" />
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudDatePicker Label="Check-out" @bind-Date="checkOutDate" MinDate="@checkInDate?.AddDays(1)" />
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SearchAsync" Disabled="searching" FullWidth="true">
+                Search
+            </MudButton>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+@if (searching)
+{
+    <MudGrid>
+        @for (var i = 0; i < 3; i++)
+        {
+            <MudItem xs="12" md="4"><MudSkeleton Height="180px" Class="ss-tile" /></MudItem>
+        }
+    </MudGrid>
+}
+else if (results is not null)
+{
+    @if (results.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">No room types available for that date range.</MudAlert>
+    }
+    else
+    {
+        <MudGrid>
+            @foreach (var roomType in results)
+            {
+                <MudItem xs="12" md="4">
+                    <MudPaper Class="pa-4 ss-tile" Elevation="1">
+                        <MudText Typo="Typo.h6">@roomType.RoomTypeName</MudText>
+                        <MudChip T="string" Size="Size.Small" Color="@(roomType.MinAvailable > 0 ? Color.Success : Color.Error)" Class="my-2">
+                            @(roomType.MinAvailable > 0 ? $"{roomType.MinAvailable} available" : "Sold out")
+                        </MudChip>
+                        <MudText Typo="Typo.body1" Class="ss-metric-value my-2">
+                            @roomType.PricePerNight.ToString("0.##") <MudText Typo="Typo.caption" Inline="true">@roomType.Currency / night</MudText>
+                        </MudText>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Disabled="@(roomType.MinAvailable <= 0)"
+                                  OnClick="@(() => OpenBookingDialogAsync(roomType))">
+                            Book
+                        </MudButton>
+                    </MudPaper>
+                </MudItem>
+            }
+        </MudGrid>
+    }
+}
+
+@code {
+    private DateTime? checkInDate = DateTime.Today;
+    private DateTime? checkOutDate = DateTime.Today.AddDays(1);
+    private bool searching;
+    private IReadOnlyList<RoomTypeAvailabilityDto>? results;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            await PropertyState.InitializeAsync();
+        }
+    }
+
+    private async Task SearchAsync()
+    {
+        if (PropertyState.Current is null || checkInDate is null || checkOutDate is null)
+        {
+            return;
+        }
+
+        if (checkOutDate <= checkInDate)
+        {
+            Snackbar.Add("Check-out must be after check-in.", Severity.Warning);
+            return;
+        }
+
+        searching = true;
+        results = await Api.GetAvailabilityAsync(
+            PropertyState.Current.Id, DateOnly.FromDateTime(checkInDate.Value), DateOnly.FromDateTime(checkOutDate.Value));
+        searching = false;
+    }
+
+    private async Task OpenBookingDialogAsync(RoomTypeAvailabilityDto roomType)
+    {
+        if (PropertyState.Current is null || checkInDate is null || checkOutDate is null)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<Dialogs.BookReservationDialog>
+        {
+            { d => d.RoomType, roomType },
+            { d => d.PropertyId, PropertyState.Current.Id },
+            { d => d.RatePlanId, roomType.RatePlanId },
+            { d => d.CheckInDate, DateOnly.FromDateTime(checkInDate.Value) },
+            { d => d.CheckOutDate, DateOnly.FromDateTime(checkOutDate.Value) }
+        };
+
+        var dialog = await DialogService.ShowAsync<Dialogs.BookReservationDialog>($"Book {roomType.RoomTypeName}", parameters);
+        var result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            await SearchAsync(); // refresh availability — the booking just consumed inventory
+        }
+    }
+}

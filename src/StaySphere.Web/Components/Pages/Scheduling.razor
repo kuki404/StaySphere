@@ -1,0 +1,159 @@
+@page "/scheduling"
+@attribute [Authorize]
+@using Mapster
+@inject StaySphereApiClient Api
+@inject PropertyState PropertyState
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Scheduling – StaySphere</PageTitle>
+<HeadContent><meta name="robots" content="noindex" /></HeadContent>
+
+<MudText Typo="Typo.h4" Class="mb-4">Staff scheduling</MudText>
+
+<MudPaper Class="pa-4 mb-4 ss-tile" Elevation="1">
+    <MudGrid>
+        <MudItem xs="12" sm="4">
+            <MudDatePicker Label="Week starting (Monday)" @bind-Date="weekStart" />
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="LoadAsync" FullWidth="true">Load week</MudButton>
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudButton Variant="Variant.Outlined" Color="Color.Secondary" OnClick="OpenNewShiftAsync" FullWidth="true">Add shift</MudButton>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+@if (shifts is null)
+{
+    <MudSkeleton Height="200px" Class="ss-tile" />
+}
+else
+{
+    <MudTable Items="shifts" Hover="true" Elevation="1" Dense="true">
+        <HeaderContent>
+            <MudTh>Employee</MudTh>
+            <MudTh>When</MudTh>
+            <MudTh>Position</MudTh>
+            <MudTh>Hours</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Employee">@context.EmployeeDisplayName</MudTd>
+            <MudTd DataLabel="When">@context.TimeRangeDisplay</MudTd>
+            <MudTd DataLabel="Position">@context.Position</MudTd>
+            <MudTd DataLabel="Hours">@context.ScheduledHours.ToString("0.#")</MudTd>
+            <MudTd DataLabel="Status"><MudChip T="string" Size="Size.Small" Color="@context.StatusColor">@context.Status</MudChip></MudTd>
+            <MudTd>
+                @if (context.Status == "Scheduled")
+                {
+                    <MudButton Size="Size.Small" Color="Color.Error" Variant="Variant.Text" OnClick="@(() => CancelShiftAsync(context.Id))">
+                        Cancel
+                    </MudButton>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+
+    @if (shifts.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Class="mt-3">No shifts scheduled for this week yet.</MudAlert>
+    }
+}
+
+@if (labourCost is not null && labourCost.Count > 0)
+{
+    <MudText Typo="Typo.h6" Class="mt-6 mb-2">Labour cost this week</MudText>
+    <MudSimpleTable Dense="true" Elevation="1">
+        <thead>
+            <tr><th>Employee</th><th>Hours</th><th>Cost</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var line in labourCost)
+            {
+                <tr>
+                    <td>@line.EmployeeDisplayName</td>
+                    <td>@line.TotalHours.ToString("0.#")</td>
+                    <td>@line.TotalCost.ToString("0.##") @line.Currency</td>
+                </tr>
+            }
+            <tr>
+                <td><strong>Total</strong></td>
+                <td><strong>@labourCost.Sum(l => l.TotalHours).ToString("0.#")</strong></td>
+                <td><strong>@labourCost.Sum(l => l.TotalCost).ToString("0.##") @labourCost.First().Currency</strong></td>
+            </tr>
+        </tbody>
+    </MudSimpleTable>
+}
+
+@code {
+    private DateTime? weekStart = StartOfIsoWeek(DateTime.Today);
+    private List<ViewModels.ShiftViewModel>? shifts;
+    private IReadOnlyList<LabourCostDto>? labourCost;
+    private IReadOnlyList<EmployeeDto> employees = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            await PropertyState.InitializeAsync();
+        }
+
+        employees = await Api.GetEmployeesAsync(PropertyState.Current?.Id ?? Guid.Empty) ?? [];
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (PropertyState.Current is null || weekStart is null)
+        {
+            return;
+        }
+
+        var start = DateOnly.FromDateTime(weekStart.Value);
+        var dtos = await Api.GetShiftsForWeekAsync(PropertyState.Current.Id, start);
+        shifts = dtos?.Adapt<List<ViewModels.ShiftViewModel>>() ?? [];
+        labourCost = await Api.GetLabourCostAsync(PropertyState.Current.Id, start);
+    }
+
+    private async Task OpenNewShiftAsync()
+    {
+        if (employees.Count == 0)
+        {
+            Snackbar.Add("No employees found for this property.", Severity.Warning);
+            return;
+        }
+
+        var parameters = new DialogParameters<Dialogs.NewShiftDialog>
+        {
+            { d => d.PropertyId, PropertyState.Current!.Id },
+            { d => d.Employees, employees }
+        };
+
+        var dialog = await DialogService.ShowAsync<Dialogs.NewShiftDialog>("Add shift", parameters);
+        var result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            Snackbar.Add("Shift added.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task CancelShiftAsync(Guid shiftId)
+    {
+        var success = await Api.CancelShiftAsync(shiftId);
+        Snackbar.Add(success ? "Shift cancelled." : "Could not cancel shift.", success ? Severity.Success : Severity.Error);
+        if (success)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private static DateTime StartOfIsoWeek(DateTime date)
+    {
+        var diff = ((int)date.DayOfWeek - (int)DayOfWeek.Monday + 7) % 7;
+        return date.AddDays(-diff).Date;
+    }
+}

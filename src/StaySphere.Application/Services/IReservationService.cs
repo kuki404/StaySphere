@@ -11,6 +11,8 @@ public interface IReservationService
 
     Task<IReadOnlyList<RoomTypeAvailabilityDto>> GetAvailabilityAsync(AvailabilityQuery query, CancellationToken ct = default);
 
+    Task<FrontDeskSummaryDto> GetFrontDeskSummaryAsync(Guid propertyId, DateOnly businessDate, CancellationToken ct = default);
+
     Task<Result<ReservationDto>> GetByIdAsync(Guid reservationId, CancellationToken ct = default);
 
     Task<Result> ConfirmAsync(Guid reservationId, CancellationToken ct = default);

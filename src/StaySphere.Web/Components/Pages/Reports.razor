@@ -1,0 +1,118 @@
+@page "/reports"
+@attribute [Authorize]
+@inject StaySphereApiClient Api
+@inject PropertyState PropertyState
+@inject IJSRuntime JsRuntime
+@inject ISnackbar Snackbar
+
+<PageTitle>Reports – StaySphere</PageTitle>
+<HeadContent><meta name="robots" content="noindex" /></HeadContent>
+
+<MudText Typo="Typo.h4" Class="mb-4">Reports</MudText>
+
+<MudPaper Class="pa-4 mb-4 ss-tile" Elevation="1">
+    <MudGrid>
+        <MudItem xs="12" sm="4">
+            <MudDatePicker Label="From" @bind-Date="from" />
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudDatePicker Label="To" @bind-Date="to" />
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="LoadAsync" FullWidth="true">Run report</MudButton>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+@if (loading)
+{
+    <MudGrid>
+        @for (var i = 0; i < 3; i++)
+        {
+            <MudItem xs="12" md="4"><MudSkeleton Height="140px" Class="ss-tile" /></MudItem>
+        }
+    </MudGrid>
+}
+else if (report is not null)
+{
+    <MudGrid>
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-4 ss-tile" Elevation="1">
+                <MudText Typo="Typo.subtitle2" Color="Color.Secondary">Occupancy</MudText>
+                <MudText Typo="Typo.body1" Class="ss-metric-value">@report.OccupancyPercent.ToString("0.#")%</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">@report.RoomNightsSold of @report.RoomNightsAvailable room-nights sold</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-4 ss-tile" Elevation="1">
+                <MudText Typo="Typo.subtitle2" Color="Color.Secondary">ADR (Average Daily Rate)</MudText>
+                <MudText Typo="Typo.body1" Class="ss-metric-value">@report.Adr.ToString("0.##") @report.Currency</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Revenue per room-night sold</MudText>
+            </MudPaper>
+        </MudItem>
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-4 ss-tile" Elevation="1">
+                <MudText Typo="Typo.subtitle2" Color="Color.Secondary">RevPAR</MudText>
+                <MudText Typo="Typo.body1" Class="ss-metric-value">@report.RevPar.ToString("0.##") @report.Currency</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">Revenue per available room</MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+
+    <MudButton Variant="Variant.Outlined" Class="mt-4" StartIcon="@Icons.Material.Filled.Download" OnClick="ExportCsvAsync" Disabled="exporting">
+        Export daily breakdown (CSV)
+    </MudButton>
+}
+
+@code {
+    private DateTime? from = DateTime.Today.AddDays(-7);
+    private DateTime? to = DateTime.Today.AddDays(7);
+    private bool loading;
+    private bool exporting;
+    private OccupancyReportDto? report;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            await PropertyState.InitializeAsync();
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (PropertyState.Current is null || from is null || to is null)
+        {
+            return;
+        }
+
+        loading = true;
+        report = await Api.GetOccupancySummaryAsync(PropertyState.Current.Id, DateOnly.FromDateTime(from.Value), DateOnly.FromDateTime(to.Value));
+        loading = false;
+    }
+
+    private async Task ExportCsvAsync()
+    {
+        if (PropertyState.Current is null || from is null || to is null)
+        {
+            return;
+        }
+
+        exporting = true;
+        var fromDate = DateOnly.FromDateTime(from.Value);
+        var toDate = DateOnly.FromDateTime(to.Value);
+        var bytes = await Api.DownloadOccupancyCsvAsync(PropertyState.Current.Id, fromDate, toDate);
+        exporting = false;
+
+        if (bytes is null)
+        {
+            Snackbar.Add("Could not export the report.", Severity.Error);
+            return;
+        }
+
+        var fileName = $"occupancy-{fromDate:yyyy-MM-dd}-to-{toDate:yyyy-MM-dd}.csv";
+        await JsRuntime.InvokeVoidAsync("downloadFileFromBytes", fileName, Convert.ToBase64String(bytes), "text/csv");
+    }
+}

@@ -5,6 +5,9 @@ namespace StaySphere.Application.Services;
 
 public interface ISchedulingService
 {
+    Task<IReadOnlyList<EmployeeDto>> GetEmployeesAsync(Guid propertyId, CancellationToken ct = default);
+
+
     /// <summary>Rejects the shift with Conflict if it overlaps another shift for the same employee, violates minimum rest, or pushes the employee's calendar week over MaxWeeklyHours.</summary>
     Task<Result<ShiftDto>> CreateShiftAsync(CreateShiftRequest request, CancellationToken ct = default);
 

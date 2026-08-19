@@ -1,0 +1,77 @@
+<MudDialog>
+    <DialogContent>
+        @if (paidConfirmation is not null)
+        {
+            <MudAlert Severity="Severity.Success">Payment @paidConfirmation.Status.ToLowerInvariant() — @paidConfirmation.Amount.ToString("0.##") @paidConfirmation.Currency.</MudAlert>
+        }
+        else
+        {
+            <MudText Typo="Typo.body1" Class="mb-3"><strong>Amount due: @Folio.Balance.ToString("0.##") @Folio.Currency</strong></MudText>
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-3">
+                Computed server-side from the folio — this amount can't be edited here (see docs/adr/0003).
+            </MudText>
+
+            <MudSelect T="string" Label="Method" @bind-Value="method" Class="mb-3">
+                <MudSelectItem Value="@("Card")">Card</MudSelectItem>
+                <MudSelectItem Value="@("Cash")">Cash</MudSelectItem>
+            </MudSelect>
+
+            @if (method == "Card")
+            {
+                <MudTextField T="string" Label="Card number" @bind-Value="cardNumber" Class="mb-3"
+                             HelperText="Demo card numbers: 4242 4242 4242 4242 (success), 4000 0000 0000 0002 (declined)." />
+            }
+
+            @if (errorMessage is not null)
+            {
+                <MudAlert Severity="Severity.Error">@errorMessage</MudAlert>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (paidConfirmation is not null)
+        {
+            <MudButton Color="Color.Primary" OnClick="Close">Done</MudButton>
+        }
+        else
+        {
+            <MudButton OnClick="Cancel">Cancel</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SubmitAsync" Disabled="submitting">Charge</MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public FolioDto Folio { get; set; } = default!;
+    [Inject] private StaySphereApiClient Api { get; set; } = default!;
+
+    private string method = "Card";
+    // Valid-Luhn demo card so client-side [CreditCard] validation on the DTO passes — a fake
+    // number like "1234" would be rejected before the request even reaches the simulated gateway.
+    private string cardNumber = "4242424242424242";
+    private string? errorMessage;
+    private bool submitting;
+    private PaymentDto? paidConfirmation;
+
+    private async Task SubmitAsync()
+    {
+        submitting = true;
+        errorMessage = null;
+
+        var idempotencyKey = Guid.NewGuid().ToString();
+        var (payment, error) = await Api.TakePaymentAsync(new TakePaymentRequest(Folio.Id, method, cardNumber), idempotencyKey);
+        submitting = false;
+
+        if (payment is null)
+        {
+            errorMessage = error ?? "Payment failed.";
+            return;
+        }
+
+        paidConfirmation = payment;
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+    private void Close() => MudDialog.Close(DialogResult.Ok(true));
+}

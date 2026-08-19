@@ -1,0 +1,160 @@
+@page "/reservations/{ReservationId:guid}"
+@attribute [Authorize]
+@using Mapster
+@inject StaySphereApiClient Api
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Reservation – StaySphere</PageTitle>
+<HeadContent><meta name="robots" content="noindex" /></HeadContent>
+
+@if (reservation is null)
+{
+    <MudSkeleton Height="300px" Class="ss-tile" />
+}
+else
+{
+    <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-4">
+        <div>
+            <MudText Typo="Typo.h4">@reservation.GuestFullName</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">@reservation.ConfirmationCode · @reservation.DateRangeDisplay · @reservation.RoomCount room(s)</MudText>
+        </div>
+        <MudChip T="string" Color="@reservation.StatusColor" Size="Size.Medium">@reservation.Status</MudChip>
+    </MudStack>
+
+    <MudGrid>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4 ss-tile" Elevation="1">
+                <MudText Typo="Typo.h6" Class="mb-3">Nights</MudText>
+                @if (nights is { Count: > 0 })
+                {
+                    <MudSimpleTable Dense="true">
+                        <thead><tr><th>Date</th><th>Price</th></tr></thead>
+                        <tbody>
+                            @foreach (var night in nights)
+                            {
+                                <tr><td>@night.Date.ToString("ddd, MMM d")</td><td>@night.PriceAmount.ToString("0.##") @night.PriceCurrency</td></tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                }
+
+                <MudDivider Class="my-3" />
+                <MudStack Row="true" Spacing="2" Class="mt-2">
+                    @if (reservation.Status == "Pending")
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ConfirmAsync">Confirm</MudButton>
+                    }
+                    @if (reservation.Status == "Confirmed")
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CheckInAsync">Check in</MudButton>
+                    }
+                    @if (reservation.Status == "CheckedIn")
+                    {
+                        <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="CheckOutAsync">Check out</MudButton>
+                    }
+                    @if (reservation.Status is "Pending" or "Confirmed")
+                    {
+                        <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="CancelAsync">Cancel</MudButton>
+                    }
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4 ss-tile" Elevation="1">
+                <MudText Typo="Typo.h6" Class="mb-3">Folio</MudText>
+
+                @if (folio is null)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">Opens automatically at check-in.</MudAlert>
+                }
+                else
+                {
+                    @if (folio.Charges.Count > 0)
+                    {
+                        <MudSimpleTable Dense="true" Class="mb-3">
+                            <thead><tr><th>Charge</th><th>Amount</th></tr></thead>
+                            <tbody>
+                                @foreach (var charge in folio.Charges)
+                                {
+                                    <tr><td>@charge.Description</td><td>@charge.Amount.ToString("0.##") @folio.Currency</td></tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    }
+
+                    <MudText Typo="Typo.body1"><strong>Balance: @folio.Balance.ToString("0.##") @folio.Currency</strong></MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Paid: @folio.TotalPaid.ToString("0.##") @folio.Currency of @folio.TotalCharges.ToString("0.##") @folio.Currency</MudText>
+
+                    <MudStack Row="true" Spacing="2" Class="mt-3">
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="OpenAddChargeDialogAsync" Disabled="folio.IsClosed">
+                            Add charge
+                        </MudButton>
+                        @if (folio.Balance > 0)
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="OpenTakePaymentDialogAsync" Disabled="folio.IsClosed">
+                                Take payment
+                            </MudButton>
+                        }
+                    </MudStack>
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    [Parameter] public Guid ReservationId { get; set; }
+
+    private ViewModels.ReservationViewModel? reservation;
+    private IReadOnlyList<ReservationNightDto>? nights;
+    private FolioDto? folio;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        var dto = await Api.GetReservationAsync(ReservationId);
+        reservation = dto?.Adapt<ViewModels.ReservationViewModel>();
+        nights = dto?.Nights;
+        folio = await Api.GetFolioByReservationAsync(ReservationId);
+    }
+
+    private async Task ConfirmAsync() => await RunActionAsync(Api.ConfirmReservationAsync, "Reservation confirmed.");
+    private async Task CheckInAsync() => await RunActionAsync(Api.CheckInReservationAsync, "Guest checked in.");
+    private async Task CheckOutAsync() => await RunActionAsync(Api.CheckOutReservationAsync, "Guest checked out.");
+    private async Task CancelAsync() => await RunActionAsync(Api.CancelReservationAsync, "Reservation cancelled.");
+
+    private async Task RunActionAsync(Func<Guid, Task<bool>> action, string successMessage)
+    {
+        var success = await action(ReservationId);
+        Snackbar.Add(success ? successMessage : "That action failed.", success ? Severity.Success : Severity.Error);
+        if (success)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task OpenAddChargeDialogAsync()
+    {
+        var parameters = new DialogParameters<Dialogs.AddChargeDialog> { { d => d.FolioId, folio!.Id } };
+        var dialog = await DialogService.ShowAsync<Dialogs.AddChargeDialog>("Add charge", parameters);
+        var result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task OpenTakePaymentDialogAsync()
+    {
+        var parameters = new DialogParameters<Dialogs.TakePaymentDialog> { { d => d.Folio, folio! } };
+        var dialog = await DialogService.ShowAsync<Dialogs.TakePaymentDialog>("Take payment", parameters);
+        var result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            await LoadAsync();
+        }
+    }
+}

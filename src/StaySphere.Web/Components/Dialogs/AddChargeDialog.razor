@@ -1,0 +1,52 @@
+<MudDialog>
+    <DialogContent>
+        <MudSelect T="string" Label="Charge type" @bind-Value="chargeType" Class="mb-3">
+            <MudSelectItem Value="@("RoomNight")">Room night</MudSelectItem>
+            <MudSelectItem Value="@("CityTax")">City tax</MudSelectItem>
+            <MudSelectItem Value="@("Minibar")">Minibar</MudSelectItem>
+            <MudSelectItem Value="@("Other")">Other</MudSelectItem>
+        </MudSelect>
+        <MudTextField T="string" Label="Description" @bind-Value="description" Class="mb-3" />
+        <MudNumericField T="decimal" Label="Amount" @bind-Value="amount" Min="0.01m" Format="0.##" Class="mb-3" />
+
+        @if (errorMessage is not null)
+        {
+            <MudAlert Severity="Severity.Error">@errorMessage</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SubmitAsync" Disabled="submitting">Add</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Guid FolioId { get; set; }
+    [Inject] private StaySphereApiClient Api { get; set; } = default!;
+
+    private string chargeType = "Other";
+    private string description = string.Empty;
+    private decimal amount = 1m;
+    private string? errorMessage;
+    private bool submitting;
+
+    private async Task SubmitAsync()
+    {
+        submitting = true;
+        errorMessage = null;
+
+        var (success, error) = await Api.AddChargeAsync(new AddChargeRequest(FolioId, chargeType, description, amount));
+        submitting = false;
+
+        if (!success)
+        {
+            errorMessage = error ?? "Could not add the charge.";
+            return;
+        }
+
+        MudDialog.Close(DialogResult.Ok(true));
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}

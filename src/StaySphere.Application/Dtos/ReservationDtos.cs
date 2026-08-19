@@ -40,4 +40,11 @@ public record AvailabilityQuery(
     [Required] Guid PropertyId, [Required] DateOnly CheckInDate, [Required] DateOnly CheckOutDate);
 
 public record RoomTypeAvailabilityDto(
-    Guid RoomTypeId, string RoomTypeName, int MinAvailable, decimal PricePerNight, string Currency);
+    Guid RoomTypeId, string RoomTypeName, Guid RatePlanId, int MinAvailable, decimal PricePerNight, string Currency);
+
+public record ReservationSummaryDto(
+    Guid Id, string ConfirmationCode, string GuestFullName, DateOnly CheckInDate, DateOnly CheckOutDate, int RoomCount, string Status);
+
+/// <summary>The front desk dashboard's three buckets for one business date — arrivals not yet checked in, everyone currently in-house, and the subset of in-house guests due out today.</summary>
+public record FrontDeskSummaryDto(
+    IReadOnlyList<ReservationSummaryDto> Arrivals, IReadOnlyList<ReservationSummaryDto> InHouse, IReadOnlyList<ReservationSummaryDto> Departures);

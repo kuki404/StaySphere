@@ -1,0 +1,84 @@
+@page "/login"
+@layout Layout.MainLayout
+@inject StaySphereApiClient Api
+@inject AuthSession Session
+@inject NavigationManager Navigation
+
+<PageTitle>Log in – StaySphere</PageTitle>
+<HeadContent><meta name="robots" content="noindex" /></HeadContent>
+
+<MudContainer MaxWidth="MaxWidth.Small" Class="mt-8">
+    <MudPaper Class="pa-8" Elevation="2">
+        <MudText Typo="Typo.h4" Class="mb-1">Log in</MudText>
+        <MudText Typo="Typo.body2" Class="mb-6" Color="Color.Secondary">Welcome back to StaySphere.</MudText>
+
+        <MudTextField T="string" Label="Email" @bind-Value="email" Class="mb-3" InputType="InputType.Email" />
+        <MudTextField T="string" Label="Password" @bind-Value="password" Class="mb-3" InputType="InputType.Password" />
+
+        @if (errorMessage is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mb-3">@errorMessage</MudAlert>
+        }
+
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" OnClick="LoginAsync" Disabled="submitting">
+            Log in
+        </MudButton>
+
+        <MudDivider Class="my-5" />
+
+        <MudText Typo="Typo.body2" Class="mb-2" Color="Color.Secondary">Demo accounts — one per role, no typing needed:</MudText>
+        <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2">
+            @foreach (var demo in DemoLogins)
+            {
+                <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => DemoLoginAsync(demo.Email))">
+                    @demo.Label
+                </MudButton>
+            }
+        </MudStack>
+
+        <MudText Typo="Typo.body2" Class="mt-6">
+            No account yet? <MudLink Href="/register">Register your hotel group</MudLink>
+        </MudText>
+    </MudPaper>
+</MudContainer>
+
+@code {
+    private static readonly (string Label, string Email)[] DemoLogins =
+    [
+        ("Aurora — Manager", "manager@aurora.local"),
+        ("Aurora — Receptionist", "receptionist@aurora.local"),
+        ("Aurora — Housekeeper", "housekeeper@aurora.local"),
+        ("Aurora — Maintenance", "maintenance@aurora.local"),
+        ("Aurora — Accountant", "accountant@aurora.local"),
+        ("Meridian — Manager", "manager@meridian.local")
+    ];
+
+    private const string DemoPassword = "Demo12345678!";
+
+    private string email = string.Empty;
+    private string password = string.Empty;
+    private string? errorMessage;
+    private bool submitting;
+
+    private async Task LoginAsync() => await SubmitAsync(email, password);
+
+    private async Task DemoLoginAsync(string demoEmail) => await SubmitAsync(demoEmail, DemoPassword);
+
+    private async Task SubmitAsync(string loginEmail, string loginPassword)
+    {
+        submitting = true;
+        errorMessage = null;
+
+        var (auth, error) = await Api.LoginAsync(new LoginRequest(loginEmail, loginPassword));
+        submitting = false;
+
+        if (auth is null)
+        {
+            errorMessage = error ?? "Login failed.";
+            return;
+        }
+
+        await Session.SetAsync(auth);
+        Navigation.NavigateTo("/", forceLoad: false);
+    }
+}

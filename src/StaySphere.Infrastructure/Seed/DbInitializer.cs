@@ -109,6 +109,19 @@ public static class DbInitializer
             }
 
             db.StaffAssignments.Add(StaffAssignment.Create(tenant.Id, property.Id, user.Id, role));
+
+            // An Employee row too, not just a StaffAssignment — Scheduling needs it to offer the
+            // user as a pickable employee for shifts, and it carries the hourly rate labour-cost
+            // reporting needs. Rate varies a little by role so the labour-cost report isn't flat.
+            var hourlyRate = role switch
+            {
+                StaffRole.Manager => 28m,
+                StaffRole.Accountant => 24m,
+                StaffRole.Maintenance => 20m,
+                StaffRole.Receptionist => 18m,
+                _ => 16m
+            };
+            db.Employees.Add(Employee.Create(tenant.Id, property.Id, user.Id, role.ToString(), new Money(hourlyRate, "EUR")));
         }
 
         await db.SaveChangesAsync();

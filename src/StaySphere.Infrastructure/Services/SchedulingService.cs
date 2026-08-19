@@ -15,6 +15,16 @@ namespace StaySphere.Infrastructure.Services;
 /// </summary>
 public class SchedulingService(StaySphereDbContext db) : ISchedulingService
 {
+    public async Task<IReadOnlyList<EmployeeDto>> GetEmployeesAsync(Guid propertyId, CancellationToken ct = default) =>
+        // OrderBy before the Join, not after: EF Core fails to translate an OrderBy applied to a
+        // positional-record projection built by a Join — the same InvalidOperationException
+        // GetShiftsForWeekAsync hit, only caught by actually running the query.
+        await db.Employees.AsNoTracking()
+            .Where(e => e.PropertyId == propertyId)
+            .OrderBy(e => e.Position)
+            .Join(db.Users, e => e.UserId, u => u.Id, (e, u) => new EmployeeDto(e.Id, u.DisplayName, e.Position, e.HourlyRate.Amount, e.HourlyRate.Currency))
+            .ToListAsync(ct);
+
     public async Task<Result<ShiftDto>> CreateShiftAsync(CreateShiftRequest request, CancellationToken ct = default)
     {
         var employee = await db.Employees.AsNoTracking()

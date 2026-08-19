@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using StaySphere.Api.Extensions;
@@ -49,9 +50,16 @@ public static class ReportsEndpoints
         response.Headers.ContentDisposition = $"attachment; filename=\"occupancy-{from:yyyy-MM-dd}-to-{to:yyyy-MM-dd}.csv\"";
         await response.WriteAsync("Date,Available,Sold,OccupancyPercent,Revenue\r\n", ct);
 
+        // CultureInfo.InvariantCulture explicitly — string interpolation on a decimal otherwise
+        // uses the server process's current culture, which on a non-US-locale host formats
+        // decimals with a comma (e.g. "16,7"). In a comma-SEPARATED file that silently inserts an
+        // extra field into every row, corrupting the CSV structure rather than throwing — caught
+        // only by opening the exported file, not by any test that reads the response as a string.
         await foreach (var row in service.StreamDailyOccupancyAsync(propertyId, from, to, ct))
         {
-            await response.WriteAsync($"{row.Date:yyyy-MM-dd},{row.Available},{row.Sold},{row.OccupancyPercent},{row.Revenue}\r\n", ct);
+            var line = string.Create(CultureInfo.InvariantCulture,
+                $"{row.Date:yyyy-MM-dd},{row.Available},{row.Sold},{row.OccupancyPercent},{row.Revenue}\r\n");
+            await response.WriteAsync(line, ct);
         }
 
         return TypedResults.Empty;

@@ -4,6 +4,7 @@ using StaySphere.Api.Features.Housekeeping;
 using StaySphere.Api.Features.Maintenance;
 using StaySphere.Api.Features.NightAudit;
 using StaySphere.Api.Features.Payments;
+using StaySphere.Api.Features.Properties;
 using StaySphere.Api.Features.Reports;
 using StaySphere.Api.Features.Reservations;
 using StaySphere.Api.Features.Scheduling;
@@ -95,6 +96,7 @@ app.MapScheduling();
 app.MapPayments();
 app.MapNightAudit();
 app.MapReports();
+app.MapProperties();
 app.MapHub<HousekeepingHub>("/hubs/housekeeping");
 
 app.MapAppHealthChecks();

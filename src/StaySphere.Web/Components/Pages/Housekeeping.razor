@@ -1,0 +1,151 @@
+@page "/housekeeping"
+@attribute [Authorize]
+@using Mapster
+@using Microsoft.AspNetCore.SignalR.Client
+@implements IAsyncDisposable
+@inject StaySphereApiClient Api
+@inject PropertyState PropertyState
+@inject AuthSession Session
+@inject Uri ApiBaseUri
+@inject ISnackbar Snackbar
+
+<PageTitle>Housekeeping – StaySphere</PageTitle>
+<HeadContent><meta name="robots" content="noindex" /></HeadContent>
+
+<MudText Typo="Typo.h4" Class="mb-1">Housekeeping</MudText>
+<MudText Typo="Typo.body2" Class="mb-4" Color="Color.Secondary">
+    Room status updates live across every open tab watching this property.
+</MudText>
+
+@if (rooms is null)
+{
+    <MudGrid>
+        @for (var i = 0; i < 6; i++)
+        {
+            <MudItem xs="6" sm="4" md="3"><MudSkeleton Height="120px" Class="ss-tile" /></MudItem>
+        }
+    </MudGrid>
+}
+else if (rooms.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">No rooms configured for this property.</MudAlert>
+}
+else
+{
+    @foreach (var floorGroup in rooms.GroupBy(r => r.Floor).OrderBy(g => g.Key))
+    {
+        <MudText Typo="Typo.subtitle1" Class="mt-4 mb-2">Floor @floorGroup.Key</MudText>
+        <MudGrid>
+            @foreach (var room in floorGroup.OrderBy(r => r.Number))
+            {
+                <MudItem xs="6" sm="4" md="3">
+                    <MudPaper Class="pa-3 ss-tile" Elevation="1" Outlined="room.IsOutOfOrder">
+                        <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
+                            <MudText Typo="Typo.h6">@room.Number</MudText>
+                            <MudChip T="string" Size="Size.Small" Color="@room.StatusColor">@room.HousekeepingStatus</MudChip>
+                        </MudStack>
+                        @if (room.IsOutOfOrder)
+                        {
+                            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">Out of order</MudAlert>
+                        }
+                        else
+                        {
+                            <MudButton Size="Size.Small" Variant="Variant.Outlined" Class="mt-2" FullWidth="true"
+                                      OnClick="@(() => AdvanceAsync(room))">
+                                Mark @room.NextStatus
+                            </MudButton>
+                        }
+                    </MudPaper>
+                </MudItem>
+            }
+        </MudGrid>
+    }
+}
+
+@code {
+    private List<ViewModels.RoomStatusViewModel>? rooms;
+    private HubConnection? hub;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            await PropertyState.InitializeAsync();
+        }
+
+        await LoadAsync();
+        await ConnectHubAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            return;
+        }
+
+        var dtos = await Api.GetRoomStatusBoardAsync(PropertyState.Current.Id);
+        rooms = dtos?.Adapt<List<ViewModels.RoomStatusViewModel>>() ?? [];
+    }
+
+    private async Task ConnectHubAsync()
+    {
+        if (PropertyState.Current is null || Session.Current is null)
+        {
+            return;
+        }
+
+        hub = new HubConnectionBuilder()
+            .WithUrl($"{ApiBaseUri}hubs/housekeeping", options => options.AccessTokenProvider = () => Task.FromResult<string?>(Session.Current.AccessToken))
+            .WithAutomaticReconnect()
+            .Build();
+
+        hub.On<Guid, string>("RoomStatusChanged", (roomId, status) =>
+        {
+            var room = rooms?.FirstOrDefault(r => r.Id == roomId);
+            if (room is not null)
+            {
+                room.HousekeepingStatus = status;
+                room.StatusColor = status switch
+                {
+                    "Dirty" => Color.Error, "Cleaning" => Color.Warning, "Clean" => Color.Info, "Inspected" => Color.Success, _ => Color.Default
+                };
+                room.NextStatus = status switch
+                {
+                    "Dirty" => "Cleaning", "Cleaning" => "Clean", "Clean" => "Inspected", _ => "Dirty"
+                };
+                InvokeAsync(StateHasChanged);
+            }
+        });
+
+        try
+        {
+            await hub.StartAsync();
+            await hub.InvokeAsync("JoinPropertyAsync", PropertyState.Current.Id);
+        }
+        catch
+        {
+            // Live updates are a nice-to-have — the board still works via manual refresh if the
+            // hub connection fails (e.g. a proxy that doesn't support WebSockets).
+        }
+    }
+
+    private async Task AdvanceAsync(ViewModels.RoomStatusViewModel room)
+    {
+        var (success, error) = await Api.AdvanceRoomStatusAsync(room.Id, room.NextStatus);
+        if (!success)
+        {
+            Snackbar.Add(error ?? "Could not update room status.", Severity.Error);
+        }
+        // On success, the SignalR broadcast (including back to this same tab) updates the card —
+        // no local optimistic update needed.
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (hub is not null)
+        {
+            await hub.DisposeAsync();
+        }
+    }
+}

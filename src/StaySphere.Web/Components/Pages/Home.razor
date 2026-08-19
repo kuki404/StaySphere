@@ -1,7 +1,149 @@
-﻿@page "/"
+@page "/"
+@attribute [Authorize]
+@inject StaySphereApiClient Api
+@inject PropertyState PropertyState
+@inject ISnackbar Snackbar
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Dashboard – StaySphere</PageTitle>
+<HeadContent><meta name="robots" content="noindex" /></HeadContent>
 
-<h1>Hello, world!</h1>
+<MudText Typo="Typo.h4" Class="mb-1">Front desk</MudText>
+@if (PropertyState.Current is not null)
+{
+    <MudText Typo="Typo.body2" Class="mb-4" Color="Color.Secondary">
+        @PropertyState.Current.Name — business date @PropertyState.Current.CurrentBusinessDate.ToString("dddd, MMM d, yyyy")
+    </MudText>
+}
 
-Welcome to your new app.
+@if (summary is null)
+{
+    <MudGrid>
+        @for (var i = 0; i < 3; i++)
+        {
+            <MudItem xs="12" md="4"><MudSkeleton Height="220px" Class="ss-tile" /></MudItem>
+        }
+    </MudGrid>
+}
+else
+{
+    <MudGrid>
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-4 ss-tile" Elevation="1">
+                <MudText Typo="Typo.h6" Class="mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Flight" Class="mr-1" Style="vertical-align:middle;" />
+                    Arrivals today
+                </MudText>
+                @if (summary.Arrivals.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">No arrivals expected today.</MudAlert>
+                }
+                else
+                {
+                    @foreach (var reservation in summary.Arrivals)
+                    {
+                        <MudPaper Class="pa-3 mb-2" Elevation="0" Outlined="true">
+                            <MudLink Href="@($"/reservations/{reservation.Id}")" Typo="Typo.subtitle2">@reservation.GuestFullName</MudLink>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@reservation.ConfirmationCode · @reservation.RoomCount room(s)</MudText>
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" Class="mt-2"
+                                      OnClick="@(() => CheckInAsync(reservation.Id))">Check in</MudButton>
+                        </MudPaper>
+                    }
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-4 ss-tile" Elevation="1">
+                <MudText Typo="Typo.h6" Class="mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.Hotel" Class="mr-1" Style="vertical-align:middle;" />
+                    In house
+                </MudText>
+                <MudText Typo="Typo.body2" Class="ss-metric-value mb-2">@summary.InHouse.Count</MudText>
+                @if (summary.InHouse.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">No guests currently in house.</MudAlert>
+                }
+                else
+                {
+                    @foreach (var reservation in summary.InHouse.Take(6))
+                    {
+                        <MudLink Href="@($"/reservations/{reservation.Id}")" Typo="Typo.body2">@reservation.GuestFullName <MudText Typo="Typo.caption" Color="Color.Secondary" Inline="true">(@reservation.ConfirmationCode)</MudText></MudLink>
+                    }
+                    @if (summary.InHouse.Count > 6)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">+@(summary.InHouse.Count - 6) more</MudText>
+                    }
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="4">
+            <MudPaper Class="pa-4 ss-tile" Elevation="1">
+                <MudText Typo="Typo.h6" Class="mb-2">
+                    <MudIcon Icon="@Icons.Material.Filled.NoLuggage" Class="mr-1" Style="vertical-align:middle;" />
+                    Departures today
+                </MudText>
+                @if (summary.Departures.Count == 0)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">No departures expected today.</MudAlert>
+                }
+                else
+                {
+                    @foreach (var reservation in summary.Departures)
+                    {
+                        <MudPaper Class="pa-3 mb-2" Elevation="0" Outlined="true">
+                            <MudLink Href="@($"/reservations/{reservation.Id}")" Typo="Typo.subtitle2">@reservation.GuestFullName</MudLink>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@reservation.ConfirmationCode</MudText>
+                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Secondary" Class="mt-2"
+                                      OnClick="@(() => CheckOutAsync(reservation.Id))">Check out</MudButton>
+                        </MudPaper>
+                    }
+                }
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private FrontDeskSummaryDto? summary;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            await PropertyState.InitializeAsync();
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            return;
+        }
+
+        summary = await Api.GetFrontDeskSummaryAsync(PropertyState.Current.Id, PropertyState.Current.CurrentBusinessDate);
+    }
+
+    private async Task CheckInAsync(Guid reservationId)
+    {
+        var success = await Api.CheckInReservationAsync(reservationId);
+        Snackbar.Add(success ? "Guest checked in." : "Check-in failed.", success ? Severity.Success : Severity.Error);
+        if (success)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task CheckOutAsync(Guid reservationId)
+    {
+        var success = await Api.CheckOutReservationAsync(reservationId);
+        Snackbar.Add(success ? "Guest checked out." : "Check-out failed.", success ? Severity.Success : Severity.Error);
+        if (success)
+        {
+            await LoadAsync();
+        }
+    }
+}

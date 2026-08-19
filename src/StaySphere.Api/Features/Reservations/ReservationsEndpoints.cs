@@ -8,6 +8,7 @@ public static class ReservationsEndpoints
 
         group.MapCreateReservation();
         group.MapGetAvailability();
+        group.MapGetFrontDeskSummary();
         group.MapGetReservation();
         group.MapConfirmReservation();
         group.MapCheckInReservation();

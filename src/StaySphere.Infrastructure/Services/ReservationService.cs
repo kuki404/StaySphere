@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using StaySphere.Application.Abstractions;
 using StaySphere.Application.Common;
 using StaySphere.Application.Dtos;
 using StaySphere.Application.Services;
@@ -20,7 +21,8 @@ namespace StaySphere.Infrastructure.Services;
 /// back — no partial booking, no read-then-write gap for two concurrent requests to race through.
 /// </summary>
 public class ReservationService(
-    StaySphereDbContext db, AvailabilityCache availabilityCache, ILogger<ReservationService> logger) : IReservationService
+    StaySphereDbContext db, AvailabilityCache availabilityCache, ICurrentTenantProvider tenantProvider,
+    ILogger<ReservationService> logger) : IReservationService
 {
     public async Task<Result<ReservationDto>> CreateAsync(CreateReservationRequest request, CancellationToken ct = default)
     {
@@ -111,25 +113,76 @@ public class ReservationService(
         });
     }
 
-    public async Task<IReadOnlyList<RoomTypeAvailabilityDto>> GetAvailabilityAsync(AvailabilityQuery query, CancellationToken ct = default) =>
-        await availabilityCache.GetOrCreateAsync(query.PropertyId, query.CheckInDate, query.CheckOutDate, async token =>
+    public async Task<IReadOnlyList<RoomTypeAvailabilityDto>> GetAvailabilityAsync(AvailabilityQuery query, CancellationToken ct = default)
+    {
+        // HybridCache's stampede protection can share one in-flight factory Task across multiple
+        // *different* concurrent callers for the same key, so the factory below deliberately runs
+        // detached from any one caller's ExecutionContext — which means IHttpContextAccessor (and
+        // therefore the scoped ICurrentTenantProvider the DbContext's global query filters read
+        // from) sees no HttpContext inside it, and every tenant-filtered EF query silently
+        // evaluates to `WHERE 0 = 1`. Reproduced against a real cache/request pipeline, not caught
+        // by any unit or integration test that resolves ICurrentTenantProvider a different way — so
+        // the tenant id is read HERE, before entering the factory (still inside the real request's
+        // context), and threaded in as an explicit filter instead of relying on the ambient one.
+        var tenantId = tenantProvider.TenantId
+            ?? throw new InvalidOperationException("No tenant_id claim in the current context.");
+
+        return await availabilityCache.GetOrCreateAsync(query.PropertyId, query.CheckInDate, query.CheckOutDate, async token =>
         {
             var nights = query.CheckOutDate.DayNumber - query.CheckInDate.DayNumber;
 
             // MinAvailable across every night in the range — a room type is only genuinely
             // available for the whole stay if every night in it has room left, not just the first.
-            var results = await db.RoomTypeInventories
-                .Where(i => i.PropertyId == query.PropertyId && i.Date >= query.CheckInDate && i.Date < query.CheckOutDate)
+            var inventory = await db.RoomTypeInventories.IgnoreQueryFilters()
+                .Where(i => i.TenantId == tenantId && i.PropertyId == query.PropertyId
+                            && i.Date >= query.CheckInDate && i.Date < query.CheckOutDate)
                 .GroupBy(i => i.RoomTypeId)
                 .Where(g => g.Count() == nights)
                 .Select(g => new { RoomTypeId = g.Key, MinAvailable = g.Min(i => i.Allotment - i.Sold) })
-                .Join(db.RoomTypes, a => a.RoomTypeId, rt => rt.Id, (a, rt) => new { a.RoomTypeId, a.MinAvailable, rt.Name, rt.BaseRate })
+                .Join(db.RoomTypes.IgnoreQueryFilters().Where(rt => rt.TenantId == tenantId && !rt.IsDeleted),
+                    a => a.RoomTypeId, rt => rt.Id, (a, rt) => new { a.RoomTypeId, a.MinAvailable, rt.Name, rt.BaseRate })
                 .ToListAsync(token);
 
-            return (IReadOnlyList<RoomTypeAvailabilityDto>)results
-                .Select(r => new RoomTypeAvailabilityDto(r.RoomTypeId, r.Name, r.MinAvailable, r.BaseRate.Amount, r.BaseRate.Currency))
+            // Cheapest active rate plan per room type — a room type with no rate plan at all can't
+            // be booked, so it's excluded here rather than returned with a RatePlanId of Guid.Empty.
+            var cheapestRatePlanByRoomType = await db.RatePlans.IgnoreQueryFilters()
+                .Where(rp => rp.TenantId == tenantId && !rp.IsDeleted && rp.PropertyId == query.PropertyId)
+                .GroupBy(rp => rp.RoomTypeId)
+                .Select(g => g.OrderBy(rp => rp.PriceModifier).First())
+                .ToDictionaryAsync(rp => rp.RoomTypeId, token);
+
+            return (IReadOnlyList<RoomTypeAvailabilityDto>)inventory
+                .Where(r => cheapestRatePlanByRoomType.ContainsKey(r.RoomTypeId))
+                .Select(r =>
+                {
+                    var ratePlan = cheapestRatePlanByRoomType[r.RoomTypeId];
+                    var price = ratePlan.PriceFor(r.BaseRate);
+                    return new RoomTypeAvailabilityDto(r.RoomTypeId, r.Name, ratePlan.Id, r.MinAvailable, price.Amount, price.Currency);
+                })
                 .ToList();
         }, ct);
+    }
+
+    public async Task<FrontDeskSummaryDto> GetFrontDeskSummaryAsync(Guid propertyId, DateOnly businessDate, CancellationToken ct = default)
+    {
+        var baseQuery = db.Reservations.AsNoTracking()
+            .Where(r => r.PropertyId == propertyId)
+            .Join(db.Guests, r => r.GuestId, g => g.Id, (r, g) => new { r, g.FullName });
+
+        var arrivals = await baseQuery
+            .Where(x => x.r.CheckInDate == businessDate && x.r.Status == Domain.Enums.ReservationStatus.Confirmed)
+            .Select(x => new ReservationSummaryDto(x.r.Id, x.r.ConfirmationCode, x.FullName, x.r.CheckInDate, x.r.CheckOutDate, x.r.RoomCount, x.r.Status.ToString()))
+            .ToListAsync(ct);
+
+        var inHouse = await baseQuery
+            .Where(x => x.r.Status == Domain.Enums.ReservationStatus.CheckedIn)
+            .Select(x => new ReservationSummaryDto(x.r.Id, x.r.ConfirmationCode, x.FullName, x.r.CheckInDate, x.r.CheckOutDate, x.r.RoomCount, x.r.Status.ToString()))
+            .ToListAsync(ct);
+
+        var departures = inHouse.Where(r => r.CheckOutDate == businessDate).ToList();
+
+        return new FrontDeskSummaryDto(arrivals, inHouse, departures);
+    }
 
     public async Task<Result<ReservationDto>> GetByIdAsync(Guid reservationId, CancellationToken ct = default)
     {
