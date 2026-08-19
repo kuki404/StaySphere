@@ -4,6 +4,7 @@ using StaySphere.Api.Features.Housekeeping;
 using StaySphere.Api.Features.Maintenance;
 using StaySphere.Api.Features.NightAudit;
 using StaySphere.Api.Features.Payments;
+using StaySphere.Api.Features.Reports;
 using StaySphere.Api.Features.Reservations;
 using StaySphere.Api.Features.Scheduling;
 using StaySphere.Api.Middleware;
@@ -38,6 +39,7 @@ builder.Services.AddScoped<IFolioService, FolioService>();
 builder.Services.AddSingleton<IPaymentGateway, SimulatedPaymentGateway>();
 builder.Services.AddScoped<INightAuditService, NightAuditService>();
 builder.Services.AddHostedService<NightAuditBackgroundService>();
+builder.Services.AddScoped<IReportingService, ReportingService>();
 builder.Services.AddSignalR();
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
@@ -92,6 +94,7 @@ app.MapMaintenance();
 app.MapScheduling();
 app.MapPayments();
 app.MapNightAudit();
+app.MapReports();
 app.MapHub<HousekeepingHub>("/hubs/housekeeping");
 
 app.MapAppHealthChecks();
