@@ -64,12 +64,35 @@ else if (report is not null)
     </MudButton>
 }
 
+<MudPaper Class="pa-4 mt-6 ss-tile" Elevation="1">
+    <MudText Typo="Typo.h6" Class="mb-2">Night audit</MudText>
+    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+        Posts tonight's room charges, flags no-shows, and advances the property's business date. Safe to run more than
+        once for the same business date — a repeat run does nothing further.
+    </MudText>
+    <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="RunNightAuditAsync" Disabled="runningNightAudit">
+        Run night audit
+    </MudButton>
+
+    @if (nightAuditResult is not null)
+    {
+        <MudAlert Severity="@(nightAuditResult.AlreadyRun ? Severity.Info : Severity.Success)" Class="mt-3">
+            Business date @nightAuditResult.BusinessDate.ToString("MMM d, yyyy"):
+            @(nightAuditResult.AlreadyRun
+                ? "already audited — no further changes made."
+                : $"{nightAuditResult.RoomChargesPosted} room charge(s) posted, {nightAuditResult.NoShowsFlagged} no-show(s) flagged.")
+        </MudAlert>
+    }
+</MudPaper>
+
 @code {
     private DateTime? from = DateTime.Today.AddDays(-7);
     private DateTime? to = DateTime.Today.AddDays(7);
     private bool loading;
     private bool exporting;
+    private bool runningNightAudit;
     private OccupancyReportDto? report;
+    private NightAuditResultDto? nightAuditResult;
 
     protected override async Task OnInitializedAsync()
     {
@@ -114,5 +137,26 @@ else if (report is not null)
 
         var fileName = $"occupancy-{fromDate:yyyy-MM-dd}-to-{toDate:yyyy-MM-dd}.csv";
         await JsRuntime.InvokeVoidAsync("downloadFileFromBytes", fileName, Convert.ToBase64String(bytes), "text/csv");
+    }
+
+    private async Task RunNightAuditAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            return;
+        }
+
+        runningNightAudit = true;
+        var (value, error) = await Api.RunNightAuditAsync(PropertyState.Current.Id);
+        runningNightAudit = false;
+
+        if (value is null)
+        {
+            Snackbar.Add(error ?? "Could not run the night audit.", Severity.Error);
+            return;
+        }
+
+        nightAuditResult = value;
+        Snackbar.Add("Night audit complete.", Severity.Success);
     }
 }
