@@ -1,0 +1,70 @@
+@page "/guests"
+@attribute [Authorize]
+@inject StaySphereApiClient Api
+@inject PropertyState PropertyState
+
+<PageTitle>Guests – StaySphere</PageTitle>
+<HeadContent><meta name="robots" content="noindex" /></HeadContent>
+
+<MudText Typo="Typo.h4" Class="mb-4">Guests</MudText>
+
+<MudPaper Class="pa-4 mb-4 ss-tile" Elevation="1">
+    <MudGrid>
+        <MudItem xs="12" sm="8">
+            <MudTextField T="string" Label="Search by name, email or phone" @bind-Value="search" Immediate="false"
+                         OnKeyDown="@(async e => { if (e.Key == "Enter") await SearchAsync(); })" />
+        </MudItem>
+        <MudItem xs="12" sm="4">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SearchAsync" FullWidth="true">Search</MudButton>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+@if (selectedGuestId is not null)
+{
+    <GuestProfilePanel GuestId="@selectedGuestId.Value" OnClose="@(() => selectedGuestId = null)" OnUpdated="SearchAsync" />
+}
+else if (results is null)
+{
+    <MudSkeleton Height="200px" Class="ss-tile" />
+}
+else if (results.Items.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">No guests found.</MudAlert>
+}
+else
+{
+    <MudTable Items="results.Items" Hover="true" Elevation="1">
+        <HeaderContent>
+            <MudTh>Name</MudTh>
+            <MudTh>Email</MudTh>
+            <MudTh>Phone</MudTh>
+            <MudTh>Reservations</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Name"><MudLink OnClick="@(() => selectedGuestId = context.Id)">@context.FullName</MudLink></MudTd>
+            <MudTd DataLabel="Email">@context.Email</MudTd>
+            <MudTd DataLabel="Phone">@(context.Phone ?? "—")</MudTd>
+            <MudTd DataLabel="Reservations">@context.ReservationCount</MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    private string? search;
+    private Guid? selectedGuestId;
+    private Application.Common.PagedResult<GuestSummaryDto>? results;
+
+    protected override async Task OnInitializedAsync() => await SearchAsync();
+
+    private async Task SearchAsync()
+    {
+        selectedGuestId = null;
+        if (PropertyState.Current is null)
+        {
+            return;
+        }
+
+        results = await Api.SearchGuestsAsync(PropertyState.Current.Id, search);
+    }
+}

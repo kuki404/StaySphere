@@ -53,6 +53,18 @@ public class Guest : IHasTenant
 
     public string FullName => $"{FirstName} {LastName}";
 
+    /// <summary>Front-desk-editable contact fields. Phone/Notes have no format validation here — the plan treats them as free text captured by whoever's on the desk.</summary>
+    public void UpdateContactInfo(string? phone, string? notes)
+    {
+        if (IsAnonymized)
+        {
+            throw new Exceptions.DomainException("Cannot edit an anonymized guest.");
+        }
+
+        Phone = string.IsNullOrWhiteSpace(phone) ? null : phone.Trim();
+        Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
+    }
+
     /// <summary>
     /// GDPR erasure: replaces identifying fields with placeholders and flags the record, but does
     /// NOT delete the Guest row or anything it's referenced by — Reservation/Folio/Payment rows

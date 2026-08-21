@@ -1,0 +1,92 @@
+@inject StaySphereApiClient Api
+@inject PropertyState PropertyState
+@inject ISnackbar Snackbar
+
+@if (profile is null)
+{
+    <MudSkeleton Height="200px" Class="ss-tile" />
+}
+else
+{
+    <MudPaper Class="pa-4 ss-tile" Elevation="1">
+        <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-2">
+            <MudText Typo="Typo.h5">@profile.FirstName @profile.LastName</MudText>
+            <MudIconButton Icon="@Icons.Material.Filled.Close" OnClick="OnClose" />
+        </MudStack>
+        <MudText Typo="Typo.body2" Class="mb-1">@profile.Email</MudText>
+
+        <MudTextField T="string" Label="Phone" @bind-Value="phone" Class="mt-3" />
+        <MudTextField T="string" Label="Notes" @bind-Value="notes" Lines="3" Class="mt-2" />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-2" OnClick="SaveAsync" Disabled="saving">
+            Save
+        </MudButton>
+
+        <MudDivider Class="my-4" />
+        <MudText Typo="Typo.h6" Class="mb-2">Reservation history</MudText>
+        @if (profile.Reservations.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Color="Color.Secondary">No reservations yet.</MudText>
+        }
+        else
+        {
+            <MudTable Items="profile.Reservations" Hover="true" Dense="true">
+                <HeaderContent>
+                    <MudTh>Confirmation</MudTh>
+                    <MudTh>Check-in</MudTh>
+                    <MudTh>Check-out</MudTh>
+                    <MudTh>Status</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Confirmation"><MudLink Href="@($"/reservations/{context.Id}")">@context.ConfirmationCode</MudLink></MudTd>
+                    <MudTd DataLabel="Check-in">@context.CheckInDate.ToString("MMM d, yyyy")</MudTd>
+                    <MudTd DataLabel="Check-out">@context.CheckOutDate.ToString("MMM d, yyyy")</MudTd>
+                    <MudTd DataLabel="Status">@context.Status</MudTd>
+                </RowTemplate>
+            </MudTable>
+        }
+    </MudPaper>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid GuestId { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public EventCallback OnUpdated { get; set; }
+
+    private GuestProfileDto? profile;
+    private string? phone;
+    private string? notes;
+    private bool saving;
+
+    protected override async Task OnParametersSetAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            return;
+        }
+
+        profile = await Api.GetGuestProfileAsync(PropertyState.Current.Id, GuestId);
+        phone = profile?.Phone;
+        notes = profile?.Notes;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            return;
+        }
+
+        saving = true;
+        var (updated, error) = await Api.UpdateGuestAsync(GuestId, new UpdateGuestRequest(PropertyState.Current.Id, phone, notes));
+        saving = false;
+
+        Snackbar.Add(updated is not null ? "Guest updated." : error ?? "Update failed.", updated is not null ? Severity.Success : Severity.Error);
+        if (updated is not null)
+        {
+            profile = updated;
+            await OnUpdated.InvokeAsync();
+        }
+    }
+}
