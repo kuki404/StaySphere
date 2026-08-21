@@ -1,0 +1,150 @@
+@page "/maintenance"
+@attribute [Authorize]
+@inject StaySphereApiClient Api
+@inject PropertyState PropertyState
+@inject AuthSession Session
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Maintenance – StaySphere</PageTitle>
+<HeadContent><meta name="robots" content="noindex" /></HeadContent>
+
+<MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mb-4">
+    <MudText Typo="Typo.h4">Maintenance tickets</MudText>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="OpenNewTicketAsync">New ticket</MudButton>
+</MudStack>
+
+@if (tickets is null)
+{
+    <MudSkeleton Height="200px" Class="ss-tile" />
+}
+else if (tickets.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">No open maintenance tickets.</MudAlert>
+}
+else
+{
+    <MudTable Items="tickets" Hover="true" Elevation="1" Dense="true">
+        <HeaderContent>
+            <MudTh>Area / Room</MudTh>
+            <MudTh>Description</MudTh>
+            <MudTh>Priority</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh>Room unusable</MudTh>
+            <MudTh></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Area">@context.Area</MudTd>
+            <MudTd DataLabel="Description">@context.Description</MudTd>
+            <MudTd DataLabel="Priority"><MudChip T="string" Size="Size.Small" Color="@PriorityColor(context.Priority)">@context.Priority</MudChip></MudTd>
+            <MudTd DataLabel="Status"><MudChip T="string" Size="Size.Small" Color="@StatusColor(context.Status)">@context.Status</MudChip></MudTd>
+            <MudTd DataLabel="Room unusable">@(context.MakesRoomUnusable ? "Yes" : "No")</MudTd>
+            <MudTd>
+                <MudStack Row="true" Spacing="1">
+                    @if (context.AssignedToUserId is null)
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="@(() => AssignToMeAsync(context.Id))">
+                            Assign to me
+                        </MudButton>
+                    }
+                    @if (context.Status != "Resolved")
+                    {
+                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Success" OnClick="@(() => ResolveAsync(context.Id))">
+                            Resolve
+                        </MudButton>
+                    }
+                </MudStack>
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
+@code {
+    private List<MaintenanceTicketDto>? tickets;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            await PropertyState.InitializeAsync();
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            return;
+        }
+
+        var dtos = await Api.GetOpenMaintenanceTicketsAsync(PropertyState.Current.Id);
+        tickets = dtos?.ToList() ?? [];
+    }
+
+    private async Task AssignToMeAsync(Guid ticketId)
+    {
+        if (Session.Current is null)
+        {
+            return;
+        }
+
+        var userId = JwtClaimsHelper.GetUserId(Session.Current.AccessToken);
+        var success = await Api.AssignMaintenanceTicketAsync(ticketId, userId);
+        Snackbar.Add(success ? "Ticket assigned to you." : "Could not assign ticket.", success ? Severity.Success : Severity.Error);
+        if (success)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task ResolveAsync(Guid ticketId)
+    {
+        var success = await Api.ResolveMaintenanceTicketAsync(ticketId);
+        Snackbar.Add(success ? "Ticket resolved." : "Could not resolve ticket.", success ? Severity.Success : Severity.Error);
+        if (success)
+        {
+            await LoadAsync();
+        }
+    }
+
+    private async Task OpenNewTicketAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            return;
+        }
+
+        var parameters = new DialogParameters<Dialogs.NewMaintenanceTicketDialog>
+        {
+            { d => d.PropertyId, PropertyState.Current.Id }
+        };
+
+        var dialog = await DialogService.ShowAsync<Dialogs.NewMaintenanceTicketDialog>("New maintenance ticket", parameters);
+        var result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            Snackbar.Add("Ticket created.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private static Color PriorityColor(string priority) => priority switch
+    {
+        "Low" => Color.Default,
+        "Normal" => Color.Info,
+        "High" => Color.Warning,
+        "Urgent" => Color.Error,
+        _ => Color.Default
+    };
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Open" => Color.Warning,
+        "InProgress" => Color.Info,
+        "Resolved" => Color.Success,
+        "Cancelled" => Color.Default,
+        _ => Color.Default
+    };
+}

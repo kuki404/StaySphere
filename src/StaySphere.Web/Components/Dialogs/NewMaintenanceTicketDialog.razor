@@ -1,0 +1,61 @@
+<MudDialog>
+    <DialogContent>
+        <MudTextField T="string" Label="Area (optional)" @bind-Value="area" Class="mb-3" />
+        <MudTextField T="string" Label="Description" @bind-Value="description" Lines="3" Class="mb-3" />
+        <MudSelect T="string" Label="Priority" @bind-Value="priority" Class="mb-3">
+            <MudSelectItem Value="@("Low")">Low</MudSelectItem>
+            <MudSelectItem Value="@("Normal")">Normal</MudSelectItem>
+            <MudSelectItem Value="@("High")">High</MudSelectItem>
+            <MudSelectItem Value="@("Urgent")">Urgent</MudSelectItem>
+        </MudSelect>
+        <MudCheckBox T="bool" @bind-Value="makesRoomUnusable" Label="This makes the room unusable (takes it out of order)" />
+
+        @if (errorMessage is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@errorMessage</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SubmitAsync" Disabled="submitting">Create ticket</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Guid PropertyId { get; set; }
+    [Inject] private StaySphereApiClient Api { get; set; } = default!;
+
+    private string area = string.Empty;
+    private string description = string.Empty;
+    private string priority = "Normal";
+    private bool makesRoomUnusable;
+    private string? errorMessage;
+    private bool submitting;
+
+    private async Task SubmitAsync()
+    {
+        if (string.IsNullOrWhiteSpace(description))
+        {
+            errorMessage = "A description is required.";
+            return;
+        }
+
+        submitting = true;
+        errorMessage = null;
+
+        var request = new CreateMaintenanceTicketRequest(PropertyId, null, area, description, priority, makesRoomUnusable);
+        var (success, error) = await Api.CreateMaintenanceTicketAsync(request);
+        submitting = false;
+
+        if (!success)
+        {
+            errorMessage = error ?? "Could not create ticket.";
+            return;
+        }
+
+        MudDialog.Close(DialogResult.Ok(true));
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}

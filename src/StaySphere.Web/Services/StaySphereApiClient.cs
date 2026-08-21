@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using StaySphere.Application.Common;
 using StaySphere.Application.Dtos;
 
@@ -134,6 +135,17 @@ public class StaySphereApiClient(HttpClient http, AuthSession session)
 
     public Task<bool> CompleteHousekeepingTaskAsync(Guid taskId) => PostActionAsync($"api/housekeeping/tasks/{taskId}/complete");
 
+    public async Task<(HousekeepingTaskDto? Value, string? Error)> CreateHousekeepingTaskAsync(CreateHousekeepingTaskRequest request)
+    {
+        var response = await SendAsync(HttpMethod.Post, "api/housekeeping/tasks", request);
+        if (!response.IsSuccessStatusCode)
+        {
+            return (null, await ReadErrorAsync(response));
+        }
+
+        return (await response.Content.ReadFromJsonAsync<HousekeepingTaskDto>(), null);
+    }
+
     // ---- Maintenance ----
 
     public async Task<IReadOnlyList<MaintenanceTicketDto>?> GetOpenMaintenanceTicketsAsync(Guid propertyId)
@@ -147,6 +159,9 @@ public class StaySphereApiClient(HttpClient http, AuthSession session)
         var response = await SendAsync(HttpMethod.Post, "api/maintenance/tickets", request);
         return response.IsSuccessStatusCode ? (true, null) : (false, await ReadErrorAsync(response));
     }
+
+    public Task<bool> AssignMaintenanceTicketAsync(Guid ticketId, Guid userId) =>
+        PostActionAsync($"api/maintenance/tickets/{ticketId}/assign/{userId}");
 
     public Task<bool> ResolveMaintenanceTicketAsync(Guid ticketId) => PostActionAsync($"api/maintenance/tickets/{ticketId}/resolve");
 
@@ -176,6 +191,40 @@ public class StaySphereApiClient(HttpClient http, AuthSession session)
     {
         var response = await SendAsync(HttpMethod.Get, $"api/scheduling/labour-cost?propertyId={propertyId}&weekStart={weekStart:yyyy-MM-dd}");
         return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<IReadOnlyList<LabourCostDto>>() : null;
+    }
+
+    public async Task<EmployeeDto?> GetMyEmployeeAsync(Guid propertyId)
+    {
+        var response = await SendAsync(HttpMethod.Get, $"api/scheduling/employees/me?propertyId={propertyId}");
+        return response.IsSuccessStatusCode ? await ReadJsonOrNullAsync<EmployeeDto>(response) : null;
+    }
+
+    public async Task<TimeEntryDto?> GetOpenTimeEntryAsync(Guid employeeId)
+    {
+        var response = await SendAsync(HttpMethod.Get, $"api/scheduling/time-entries/open?employeeId={employeeId}");
+        return response.IsSuccessStatusCode ? await ReadJsonOrNullAsync<TimeEntryDto>(response) : null;
+    }
+
+    public async Task<(TimeEntryDto? Value, string? Error)> ClockInAsync(Guid employeeId)
+    {
+        var response = await SendAsync(HttpMethod.Post, "api/scheduling/time-entries/clock-in", new ClockInRequest(employeeId, null));
+        if (!response.IsSuccessStatusCode)
+        {
+            return (null, await ReadErrorAsync(response));
+        }
+
+        return (await response.Content.ReadFromJsonAsync<TimeEntryDto>(), null);
+    }
+
+    public async Task<(TimeEntryDto? Value, string? Error)> ClockOutAsync(Guid timeEntryId)
+    {
+        var response = await SendAsync(HttpMethod.Post, $"api/scheduling/time-entries/{timeEntryId}/clock-out");
+        if (!response.IsSuccessStatusCode)
+        {
+            return (null, await ReadErrorAsync(response));
+        }
+
+        return (await response.Content.ReadFromJsonAsync<TimeEntryDto>(), null);
     }
 
     // ---- Folios / Payments ----
@@ -209,6 +258,30 @@ public class StaySphereApiClient(HttpClient http, AuthSession session)
         }
 
         return (await response.Content.ReadFromJsonAsync<PaymentDto>(), null);
+    }
+
+    public async Task<(PaymentDto? Value, string? Error)> RefundPaymentAsync(Guid paymentId, decimal amount)
+    {
+        var response = await SendAsync(HttpMethod.Post, $"api/folios/payments/{paymentId}/refund", new RefundRequest(amount));
+        if (!response.IsSuccessStatusCode)
+        {
+            return (null, await ReadErrorAsync(response));
+        }
+
+        return (await response.Content.ReadFromJsonAsync<PaymentDto>(), null);
+    }
+
+    // ---- Night audit ----
+
+    public async Task<(NightAuditResultDto? Value, string? Error)> RunNightAuditAsync(Guid propertyId)
+    {
+        var response = await SendAsync(HttpMethod.Post, $"api/properties/{propertyId}/night-audit");
+        if (!response.IsSuccessStatusCode)
+        {
+            return (null, await ReadErrorAsync(response));
+        }
+
+        return (await response.Content.ReadFromJsonAsync<NightAuditResultDto>(), null);
     }
 
     // ---- Reports ----
@@ -304,6 +377,25 @@ public class StaySphereApiClient(HttpClient http, AuthSession session)
         var refreshed = await response.Content.ReadFromJsonAsync<AuthResponse>();
         await session.SetAsync(refreshed!);
         return true;
+    }
+
+    /// <summary>
+    /// TypedResults.Ok(null) writes an empty response body, not the literal JSON "null" —
+    /// ReadFromJsonAsync&lt;T&gt; throws JsonException on an empty body instead of returning
+    /// default(T), which is exactly the shape GetMyEmployeeAsync/GetOpenTimeEntryAsync hit for a
+    /// user with no Employee row / no open time entry.
+    /// </summary>
+    private static readonly JsonSerializerOptions CaseInsensitiveJsonOptions = new(JsonSerializerDefaults.Web);
+
+    private static async Task<T?> ReadJsonOrNullAsync<T>(HttpResponseMessage response)
+    {
+        // JsonSerializerOptions.Web (not the parameterless default) — the API serializes with
+        // camelCase property names, and a bare `new JsonSerializerOptions()` is case-sensitive,
+        // so it silently produced a default-valued DTO (Id == Guid.Empty) instead of throwing,
+        // which then failed downstream lookups with a confusing "not found" instead of a
+        // deserialization error.
+        var body = await response.Content.ReadAsStringAsync();
+        return string.IsNullOrWhiteSpace(body) ? default : JsonSerializer.Deserialize<T>(body, CaseInsensitiveJsonOptions);
     }
 
     private static async Task<string> ReadErrorAsync(HttpResponseMessage response)
