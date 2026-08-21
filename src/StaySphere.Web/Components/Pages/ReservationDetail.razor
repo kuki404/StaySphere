@@ -98,6 +98,35 @@ else
                             </MudButton>
                         }
                     </MudStack>
+
+                    @if (folio.Payments.Count > 0)
+                    {
+                        <MudDivider Class="my-3" />
+                        <MudText Typo="Typo.subtitle2" Class="mb-2">Payments</MudText>
+                        <MudSimpleTable Dense="true">
+                            <thead><tr><th>Method</th><th>Amount</th><th>Status</th><th>Refunded</th><th></th></tr></thead>
+                            <tbody>
+                                @foreach (var payment in folio.Payments)
+                                {
+                                    <tr>
+                                        <td>@payment.Method @(payment.Last4 is null ? "" : $"•••• {payment.Last4}")</td>
+                                        <td>@payment.Amount.ToString("0.##") @payment.Currency</td>
+                                        <td>@payment.Status</td>
+                                        <td>@payment.RefundedAmount.ToString("0.##") @payment.Currency</td>
+                                        <td>
+                                            @if (payment.Status == "Captured" && payment.RefundedAmount < payment.Amount)
+                                            {
+                                                <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Error"
+                                                          OnClick="@(() => OpenRefundDialogAsync(payment))">
+                                                    Refund
+                                                </MudButton>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </MudSimpleTable>
+                    }
                 }
             </MudPaper>
         </MudItem>
@@ -154,6 +183,18 @@ else
         var result = await dialog.Result;
         if (result is { Canceled: false })
         {
+            await LoadAsync();
+        }
+    }
+
+    private async Task OpenRefundDialogAsync(PaymentDto payment)
+    {
+        var parameters = new DialogParameters<Dialogs.RefundPaymentDialog> { { d => d.Payment, payment } };
+        var dialog = await DialogService.ShowAsync<Dialogs.RefundPaymentDialog>("Refund payment", parameters);
+        var result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            Snackbar.Add("Payment refunded.", Severity.Success);
             await LoadAsync();
         }
     }

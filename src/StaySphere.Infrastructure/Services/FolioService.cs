@@ -203,12 +203,19 @@ public class FolioService(StaySphereDbContext db, IPaymentGateway gateway, ILogg
             .Where(p => p.FolioId == folio.Id && p.Status == PaymentStatus.Captured)
             .SumAsync(p => p.Amount.Amount, ct);
 
+        var payments = await db.Payments.AsNoTracking()
+            .Where(p => p.FolioId == folio.Id)
+            .Select(p => new PaymentDto(
+                p.Id, p.FolioId, p.Amount.Amount, p.Amount.Currency, p.Method.ToString(),
+                p.Status.ToString(), p.Last4, p.Brand, p.RefundedAmount.Amount))
+            .ToListAsync(ct);
+
         var propertyId = await db.Reservations.AsNoTracking()
             .Where(r => r.Id == folio.ReservationId).Select(r => r.PropertyId).FirstAsync(ct);
 
         return new FolioDto(
             folio.Id, folio.ReservationId, propertyId, folio.Currency, folio.IsClosed,
-            totalCharges, totalPaid, totalCharges - totalPaid, charges);
+            totalCharges, totalPaid, totalCharges - totalPaid, charges, payments);
     }
 
     private static PaymentDto ToDto(Payment payment) => new(

@@ -1,0 +1,61 @@
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            Captured: @Payment.Amount.ToString("0.##") @Payment.Currency
+            (@((Payment.Amount - Payment.RefundedAmount).ToString("0.##")) @Payment.Currency refundable)
+        </MudText>
+        <MudNumericField T="decimal" Label="Refund amount" @bind-Value="amount" Min="0.01m" Max="@(Payment.Amount - Payment.RefundedAmount)" Format="0.##" />
+
+        @if (errorMessage is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@errorMessage</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Error" Variant="Variant.Filled" OnClick="SubmitAsync" Disabled="submitting">Refund</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public PaymentDto Payment { get; set; } = default!;
+    [Inject] private StaySphereApiClient Api { get; set; } = default!;
+
+    private decimal amount;
+    private string? errorMessage;
+    private bool submitting;
+
+    protected override void OnParametersSet()
+    {
+        if (amount <= 0)
+        {
+            amount = Payment.Amount - Payment.RefundedAmount;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (amount <= 0)
+        {
+            errorMessage = "Enter a refund amount greater than zero.";
+            return;
+        }
+
+        submitting = true;
+        errorMessage = null;
+
+        var (value, error) = await Api.RefundPaymentAsync(Payment.Id, amount);
+        submitting = false;
+
+        if (value is null)
+        {
+            errorMessage = error ?? "Could not process the refund.";
+            return;
+        }
+
+        MudDialog.Close(DialogResult.Ok(true));
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}

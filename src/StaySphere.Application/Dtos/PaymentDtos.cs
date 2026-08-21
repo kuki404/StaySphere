@@ -10,7 +10,7 @@ public record FolioChargeDto(Guid Id, string ChargeType, string Description, dec
 
 public record FolioDto(
     Guid Id, Guid ReservationId, Guid PropertyId, string Currency, bool IsClosed, decimal TotalCharges,
-    decimal TotalPaid, decimal Balance, IReadOnlyList<FolioChargeDto> Charges);
+    decimal TotalPaid, decimal Balance, IReadOnlyList<FolioChargeDto> Charges, IReadOnlyList<PaymentDto> Payments);
 
 /// <summary>
 /// Total is deliberately absent — the server computes what's owed from the Folio itself

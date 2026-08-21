@@ -192,4 +192,43 @@ public class PaymentFlowTests(StaySphereWebApplicationFactory factory)
 
         refundResponse.StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
+
+    [Fact]
+    public async Task Refund_WithinCapturedAmount_Succeeds_AndShowsUpOnTheFolio()
+    {
+        // Backs the new refund action on the reservation detail page: the payment must appear in
+        // FolioDto.Payments (added alongside this UI so the client has something to refund
+        // against), and a partial refund must be reflected in PaymentDto.RefundedAmount.
+        await factory.ResetDatabaseAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var checkIn = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        var fixture = await ReservationTestFixture.CreateAsync(factory, 3, checkIn, 2, StaffRole.Accountant, ct);
+
+        var reservationId = await CreateCheckedInReservationAndGetFolioAsync(fixture, checkIn, checkIn.AddDays(1), ct);
+        var folioId = await GetFolioIdAsync(reservationId, ct);
+
+        await fixture.AuthenticatedClient.PostAsJsonAsync(
+            $"/api/folios/{folioId}/charges", new AddChargeRequest(folioId, "RoomNight", "Night 1", 100m), ct);
+
+        var payRequest = new HttpRequestMessage(HttpMethod.Post, $"/api/folios/{folioId}/payments")
+        {
+            Content = JsonContent.Create(new TakePaymentRequest(folioId, "Card", ValidTestCard))
+        };
+        payRequest.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var payResponse = await fixture.AuthenticatedClient.SendAsync(payRequest, ct);
+        var payment = await payResponse.Content.ReadFromJsonAsync<PaymentDto>(ct);
+
+        var folioBeforeRefund = await fixture.AuthenticatedClient.GetFromJsonAsync<FolioDto>($"/api/folios/{folioId}", ct);
+        folioBeforeRefund!.Payments.ShouldHaveSingleItem();
+        folioBeforeRefund.Payments[0].Id.ShouldBe(payment!.Id);
+
+        var refundResponse = await fixture.AuthenticatedClient.PostAsJsonAsync(
+            $"/api/folios/payments/{payment.Id}/refund", new RefundRequest(40m), ct);
+        refundResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var refunded = await refundResponse.Content.ReadFromJsonAsync<PaymentDto>(ct);
+        refunded!.RefundedAmount.ShouldBe(40m);
+
+        var folioAfterRefund = await fixture.AuthenticatedClient.GetFromJsonAsync<FolioDto>($"/api/folios/{folioId}", ct);
+        folioAfterRefund!.Payments.Single(p => p.Id == payment.Id).RefundedAmount.ShouldBe(40m);
+    }
 }
