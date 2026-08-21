@@ -8,6 +8,7 @@
 @inject AuthSession Session
 @inject Uri ApiBaseUri
 @inject ISnackbar Snackbar
+@inject IDialogService DialogService
 
 <PageTitle>Housekeeping – StaySphere</PageTitle>
 <HeadContent><meta name="robots" content="noindex" /></HeadContent>
@@ -46,7 +47,9 @@ else
                         </MudStack>
                         @if (room.IsOutOfOrder)
                         {
-                            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">Out of order</MudAlert>
+                            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                                Out of order@(string.IsNullOrWhiteSpace(room.OutOfOrderReason) ? "" : $": {room.OutOfOrderReason}")
+                            </MudAlert>
                         }
                         else
                         {
@@ -62,8 +65,51 @@ else
     }
 }
 
+<MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mt-6 mb-2">
+    <MudText Typo="Typo.h5">Today's tasks</MudText>
+    <MudButton Size="Size.Small" Variant="Variant.Outlined" OnClick="OpenNewTaskAsync">Assign task</MudButton>
+</MudStack>
+
+@if (tasks is null)
+{
+    <MudSkeleton Height="120px" Class="ss-tile" />
+}
+else if (tasks.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">No housekeeping tasks assigned for today.</MudAlert>
+}
+else
+{
+    <MudTable Items="tasks" Hover="true" Elevation="1" Dense="true">
+        <HeaderContent>
+            <MudTh>Room</MudTh>
+            <MudTh>Task</MudTh>
+            <MudTh>Status</MudTh>
+            <MudTh></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Room">@context.RoomNumber</MudTd>
+            <MudTd DataLabel="Task">@context.TaskType</MudTd>
+            <MudTd DataLabel="Status">
+                <MudChip T="string" Size="Size.Small" Color="@(context.IsCompleted ? Color.Success : Color.Warning)">
+                    @(context.IsCompleted ? "Completed" : "Pending")
+                </MudChip>
+            </MudTd>
+            <MudTd>
+                @if (!context.IsCompleted)
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Success" OnClick="@(() => CompleteTaskAsync(context.Id))">
+                        Mark complete
+                    </MudButton>
+                }
+            </MudTd>
+        </RowTemplate>
+    </MudTable>
+}
+
 @code {
     private List<ViewModels.RoomStatusViewModel>? rooms;
+    private List<HousekeepingTaskDto>? tasks;
     private HubConnection? hub;
 
     protected override async Task OnInitializedAsync()
@@ -74,6 +120,7 @@ else
         }
 
         await LoadAsync();
+        await LoadTasksAsync();
         await ConnectHubAsync();
     }
 
@@ -86,6 +133,51 @@ else
 
         var dtos = await Api.GetRoomStatusBoardAsync(PropertyState.Current.Id);
         rooms = dtos?.Adapt<List<ViewModels.RoomStatusViewModel>>() ?? [];
+    }
+
+    private async Task LoadTasksAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            return;
+        }
+
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var dtos = await Api.GetHousekeepingTasksAsync(PropertyState.Current.Id, today);
+        tasks = dtos?.ToList() ?? [];
+    }
+
+    private async Task CompleteTaskAsync(Guid taskId)
+    {
+        var success = await Api.CompleteHousekeepingTaskAsync(taskId);
+        Snackbar.Add(success ? "Task marked complete." : "Could not complete task.", success ? Severity.Success : Severity.Error);
+        if (success)
+        {
+            await LoadTasksAsync();
+        }
+    }
+
+    private async Task OpenNewTaskAsync()
+    {
+        if (PropertyState.Current is null || rooms is null || rooms.Count == 0)
+        {
+            Snackbar.Add("No rooms available to assign a task to.", Severity.Warning);
+            return;
+        }
+
+        var parameters = new DialogParameters<Dialogs.NewHousekeepingTaskDialog>
+        {
+            { d => d.PropertyId, PropertyState.Current.Id },
+            { d => d.Rooms, rooms }
+        };
+
+        var dialog = await DialogService.ShowAsync<Dialogs.NewHousekeepingTaskDialog>("Assign housekeeping task", parameters);
+        var result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            Snackbar.Add("Task assigned.", Severity.Success);
+            await LoadTasksAsync();
+        }
     }
 
     private async Task ConnectHubAsync()

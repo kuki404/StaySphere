@@ -1,0 +1,71 @@
+<MudDialog>
+    <DialogContent>
+        <MudSelect T="Guid" Label="Room" @bind-Value="roomId" Class="mb-3">
+            @foreach (var room in Rooms)
+            {
+                <MudSelectItem Value="room.Id">Room @room.Number (Floor @room.Floor)</MudSelectItem>
+            }
+        </MudSelect>
+        <MudSelect T="string" Label="Task type" @bind-Value="taskType" Class="mb-3">
+            <MudSelectItem Value="@("Departure")">Departure clean</MudSelectItem>
+            <MudSelectItem Value="@("Stayover")">Stayover service</MudSelectItem>
+            <MudSelectItem Value="@("Deep")">Deep clean</MudSelectItem>
+        </MudSelect>
+
+        @if (errorMessage is not null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@errorMessage</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SubmitAsync" Disabled="submitting">Assign task</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public Guid PropertyId { get; set; }
+    [Parameter] public IReadOnlyList<ViewModels.RoomStatusViewModel> Rooms { get; set; } = [];
+    [Inject] private StaySphereApiClient Api { get; set; } = default!;
+
+    private Guid roomId;
+    private string taskType = "Departure";
+    private string? errorMessage;
+    private bool submitting;
+
+    protected override void OnParametersSet()
+    {
+        if (roomId == Guid.Empty && Rooms.Count > 0)
+        {
+            roomId = Rooms[0].Id;
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (roomId == Guid.Empty)
+        {
+            errorMessage = "A room is required.";
+            return;
+        }
+
+        submitting = true;
+        errorMessage = null;
+
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        var request = new CreateHousekeepingTaskRequest(PropertyId, roomId, today, taskType, null);
+        var (value, error) = await Api.CreateHousekeepingTaskAsync(request);
+        submitting = false;
+
+        if (value is null)
+        {
+            errorMessage = error ?? "Could not assign task.";
+            return;
+        }
+
+        MudDialog.Close(DialogResult.Ok(true));
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}
