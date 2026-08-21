@@ -19,7 +19,13 @@ public class NightAuditService(StaySphereDbContext db) : INightAuditService
 {
     public async Task<Result<NightAuditResultDto>> RunForPropertyAsync(Guid propertyId, CancellationToken ct = default)
     {
-        var property = await db.Properties.FirstOrDefaultAsync(p => p.Id == propertyId, ct);
+        // IgnoreQueryFilters throughout: this method runs both behind the authenticated endpoint
+        // (which already checks IsAuthorizedForPropertyAsync for propertyId before calling in —
+        // that authorization, not the ambient tenant query filter, is the real boundary here) and
+        // from NightAuditBackgroundService's unattended sweep, which has no HttpContext and so no
+        // tenant claim for the filter to match — without this, every query below would silently
+        // return nothing and the sweep would never do anything.
+        var property = await db.Properties.IgnoreQueryFilters().FirstOrDefaultAsync(p => p.Id == propertyId, ct);
         if (property is null)
         {
             return Result<NightAuditResultDto>.Failure("Property not found.", ResultErrorType.NotFound);
@@ -36,7 +42,7 @@ public class NightAuditService(StaySphereDbContext db) : INightAuditService
 
         // No-shows: Confirmed reservations whose stay was supposed to start today and never
         // checked in by the time the audit runs.
-        var noShowCandidates = await db.Reservations
+        var noShowCandidates = await db.Reservations.IgnoreQueryFilters()
             .Where(r => r.PropertyId == propertyId && r.Status == ReservationStatus.Confirmed && r.CheckInDate == businessDate)
             .ToListAsync(ct);
 
@@ -47,7 +53,7 @@ public class NightAuditService(StaySphereDbContext db) : INightAuditService
 
         // Room charges: every currently-checked-in reservation that has a night dated tonight
         // gets that night's locked-in price (from Phase 5's price-snapshot) posted to its folio.
-        var checkedInReservationIds = await db.Reservations
+        var checkedInReservationIds = await db.Reservations.IgnoreQueryFilters()
             .Where(r => r.PropertyId == propertyId && r.Status == ReservationStatus.CheckedIn)
             .Select(r => r.Id)
             .ToListAsync(ct);
@@ -62,7 +68,7 @@ public class NightAuditService(StaySphereDbContext db) : INightAuditService
             if (nightsForTonight.Count > 0)
             {
                 var reservationIdsWithNightTonight = nightsForTonight.Select(n => n.ReservationId).ToList();
-                var openFolios = await db.Folios
+                var openFolios = await db.Folios.IgnoreQueryFilters()
                     .Where(f => reservationIdsWithNightTonight.Contains(f.ReservationId) && !f.IsClosed)
                     .ToListAsync(ct);
                 var folioByReservationId = openFolios.ToDictionary(f => f.ReservationId);

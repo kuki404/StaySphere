@@ -2,9 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using StaySphere.Application.Dtos;
 using StaySphere.Domain.Enums;
+using StaySphere.Infrastructure.BackgroundJobs;
 using StaySphere.Infrastructure.Persistence;
 using StaySphere.IntegrationTests.Reservations;
 
@@ -127,6 +130,55 @@ public class NightAuditTests(StaySphereWebApplicationFactory factory)
         var reservationResponse = await fixture.AuthenticatedClient.GetFromJsonAsync<ReservationDto>(
             $"/api/reservations/{noShowReservationId}", ct);
         reservationResponse!.Status.ShouldBe(nameof(ReservationStatus.NoShow));
+    }
+
+    [Fact]
+    public async Task BackgroundSweep_OnlyRunsAuditAfterLocalClockPassesTheRolloverHour()
+    {
+        // Genuinely exercises the rollover gate in NightAuditBackgroundService.SweepAsync: a fake
+        // clock parked before the property's BusinessDateRolloverHour (3, UTC property/timezone
+        // here) must leave the business date untouched, and only advancing the same clock past
+        // that hour flips the gate and lets the sweep actually run the audit.
+        await factory.ResetDatabaseAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var checkIn = DateOnly.FromDateTime(DateTime.UtcNow.Date);
+        var fixture = await ReservationTestFixture.CreateAsync(factory, 3, checkIn, 3, StaffRole.Manager, ct);
+
+        await CreateCheckedInReservationAsync(fixture, checkIn, checkIn.AddDays(2), ct);
+
+        var checkInMidnightUtc = checkIn.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var fakeTime = new FakeTimeProvider(new DateTimeOffset(checkInMidnightUtc.AddHours(1), TimeSpan.Zero)); // 01:00 — before the 03:00 rollover hour
+
+        var scopeFactory = factory.Services.GetRequiredService<IServiceScopeFactory>();
+        var logger = factory.Services.GetRequiredService<ILogger<NightAuditBackgroundService>>();
+        var backgroundService = new NightAuditBackgroundService(scopeFactory, logger, fakeTime);
+
+        await backgroundService.SweepAsync(ct);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StaySphereDbContext>();
+            var property = await db.Properties.IgnoreQueryFilters().FirstAsync(p => p.Id == fixture.PropertyId, ct);
+            property.CurrentBusinessDate.ShouldBe(checkIn); // gate held — clock hasn't reached the rollover hour yet
+
+            var runCount = await db.NightAuditRuns.IgnoreQueryFilters()
+                .CountAsync(r => r.PropertyId == fixture.PropertyId, ct);
+            runCount.ShouldBe(0);
+        }
+
+        fakeTime.SetUtcNow(checkInMidnightUtc.AddHours(4)); // 04:00 — now past the rollover hour
+        await backgroundService.SweepAsync(ct);
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StaySphereDbContext>();
+            var property = await db.Properties.IgnoreQueryFilters().FirstAsync(p => p.Id == fixture.PropertyId, ct);
+            property.CurrentBusinessDate.ShouldBe(checkIn.AddDays(1)); // gate opened — audit ran and rolled the business date forward
+
+            var runCount = await db.NightAuditRuns.IgnoreQueryFilters()
+                .CountAsync(r => r.PropertyId == fixture.PropertyId && r.BusinessDate == checkIn, ct);
+            runCount.ShouldBe(1);
+        }
     }
 
     [Fact]

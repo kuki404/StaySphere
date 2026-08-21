@@ -29,7 +29,7 @@ public static class RefreshEndpoint
     /// </summary>
     private static async Task<IResult> Handle(
         RefreshRequest request, StaySphereDbContext db, UserManager<ApplicationUser> userManager,
-        ITokenService tokenService, CancellationToken ct)
+        ITokenService tokenService, TimeProvider timeProvider, CancellationToken ct)
     {
         var presentedHash = tokenService.HashRefreshToken(request.RefreshToken);
         var storedToken = await db.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == presentedHash, ct);
@@ -43,7 +43,7 @@ public static class RefreshEndpoint
         {
             await db.RefreshTokens
                 .Where(t => t.UserId == storedToken.UserId && t.RevokedAtUtc == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAtUtc, DateTime.UtcNow), ct);
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAtUtc, timeProvider.GetUtcNow().UtcDateTime), ct);
 
             return TypedResults.Unauthorized();
         }

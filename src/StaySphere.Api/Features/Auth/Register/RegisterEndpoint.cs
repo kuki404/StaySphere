@@ -26,7 +26,7 @@ public static class RegisterEndpoint
     /// </summary>
     private static async Task<IResult> Handle(
         RegisterRequest request, UserManager<ApplicationUser> userManager, StaySphereDbContext db,
-        ITokenService tokenService, CancellationToken ct)
+        ITokenService tokenService, TimeProvider timeProvider, CancellationToken ct)
     {
         var tenant = Tenant.Create(request.TenantName);
         db.Tenants.Add(tenant);
@@ -58,7 +58,7 @@ public static class RegisterEndpoint
         // Employee row Scheduling needs to offer them as a pickable employee) so the account is
         // immediately usable — same shape as DbInitializer's demo-tenant seeding, minus the demo
         // rooms/rates, which the user can add themselves once inside the app.
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
         var property = Property.Create(tenant.Id, $"{request.TenantName} — Main Property", "UTC", "EUR", today);
         db.Properties.Add(property);
         db.StaffAssignments.Add(StaffAssignment.Create(tenant.Id, property.Id, user.Id, StaffRole.Manager));

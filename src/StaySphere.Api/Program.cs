@@ -33,6 +33,7 @@ builder.AddAppHealthChecks();
 builder.AddCaching();
 builder.AddObservability();
 
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<AvailabilityCache>();
 builder.Services.AddScoped<IReservationService, ReservationService>();
 builder.Services.AddScoped<IHousekeepingService, HousekeepingService>();

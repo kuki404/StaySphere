@@ -14,12 +14,12 @@ namespace StaySphere.Infrastructure.Auth;
 /// per dotnet-auth's hardening guidance: ValidateIssuerSigningKey alone doesn't constrain which
 /// algorithm a token claims, so the validation side pins ValidAlgorithms explicitly too.
 /// </summary>
-public class JwtTokenService(IConfiguration configuration) : ITokenService
+public class JwtTokenService(IConfiguration configuration, TimeProvider timeProvider) : ITokenService
 {
     public AccessToken CreateAccessToken(TokenSubject subject)
     {
         var minutes = int.TryParse(configuration["Jwt:AccessTokenMinutes"], out var m) ? m : 15;
-        var expiresAtUtc = DateTime.UtcNow.AddMinutes(minutes);
+        var expiresAtUtc = timeProvider.GetUtcNow().UtcDateTime.AddMinutes(minutes);
 
         var claims = new List<Claim>
         {

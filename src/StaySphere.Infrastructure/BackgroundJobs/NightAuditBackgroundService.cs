@@ -14,13 +14,14 @@ namespace StaySphere.Infrastructure.BackgroundJobs;
 /// NightAuditService.RunForPropertyAsync is idempotent per (PropertyId, BusinessDate), so calling
 /// it again on a later tick after it already ran that night is a cheap no-op, not a bug.
 /// </summary>
-public class NightAuditBackgroundService(IServiceScopeFactory scopeFactory, ILogger<NightAuditBackgroundService> logger) : BackgroundService
+public class NightAuditBackgroundService(
+    IServiceScopeFactory scopeFactory, ILogger<NightAuditBackgroundService> logger, TimeProvider timeProvider) : BackgroundService
 {
     private static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(15);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(SweepInterval);
+        using var timer = new PeriodicTimer(SweepInterval, timeProvider);
 
         do
         {
@@ -36,19 +37,26 @@ public class NightAuditBackgroundService(IServiceScopeFactory scopeFactory, ILog
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 
-    private async Task SweepAsync(CancellationToken ct)
+    /// <summary>
+    /// The per-tick sweep, split out from <see cref="ExecuteAsync"/> so a test can drive one sweep
+    /// synchronously against a controlled <see cref="TimeProvider"/> without waiting on the timer loop.
+    /// </summary>
+    public async Task SweepAsync(CancellationToken ct)
     {
         using var scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<StaySphereDbContext>();
         var auditService = scope.ServiceProvider.GetRequiredService<INightAuditService>();
 
-        var properties = await db.Properties.AsNoTracking()
+        // IgnoreQueryFilters: this sweep has no HttpContext/tenant claim to filter by (it's an
+        // unattended system job, not a per-tenant request) and must see every property across
+        // every tenant to do its job — see the identical note on NightAuditService.RunForPropertyAsync.
+        var properties = await db.Properties.IgnoreQueryFilters().AsNoTracking()
             .Select(p => new { p.Id, p.TimeZoneId, p.BusinessDateRolloverHour })
             .ToListAsync(ct);
 
         foreach (var property in properties)
         {
-            var localNow = ConvertToLocalTime(DateTime.UtcNow, property.TimeZoneId);
+            var localNow = ConvertToLocalTime(timeProvider.GetUtcNow().UtcDateTime, property.TimeZoneId);
             if (localNow.Hour < property.BusinessDateRolloverHour)
             {
                 continue;
