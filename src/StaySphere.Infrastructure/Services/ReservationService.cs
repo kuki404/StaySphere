@@ -110,6 +110,7 @@ public class ReservationService(
                 nights.Select(n => new ReservationNightDto(n, pricePerNight.Amount, pricePerNight.Currency)).ToList());
 
             return Result<ReservationDto>.Success(dto);
+
         });
     }
 
@@ -247,10 +248,15 @@ public class ReservationService(
             .Select(n => new ReservationNightDto(n.Date, n.PriceSnapshot.Amount, n.PriceSnapshot.Currency))
             .ToListAsync(ct);
 
+        var assignment = await db.RoomAssignments.AsNoTracking()
+            .Where(a => a.ReservationId == reservationId)
+            .Join(db.Rooms, a => a.RoomId, r => r.Id, (a, r) => new { a.RoomId, r.Number })
+            .FirstOrDefaultAsync(ct);
+
         var dto = new ReservationDto(
             reservation.Id, reservation.ConfirmationCode, reservation.PropertyId, reservation.RoomTypeId,
             guest.Id, guest.FullName, reservation.CheckInDate, reservation.CheckOutDate, reservation.RoomCount,
-            reservation.Status.ToString(), nights);
+            reservation.Status.ToString(), nights, assignment?.RoomId, assignment?.Number);
 
         return Result<ReservationDto>.Success(dto);
     }
@@ -343,6 +349,85 @@ public class ReservationService(
             return Result.Success();
         });
     }
+
+    public async Task<Result<IReadOnlyList<AssignableRoomDto>>> GetAssignableRoomsAsync(Guid reservationId, CancellationToken ct = default)
+    {
+        var reservation = await db.Reservations.AsNoTracking().FirstOrDefaultAsync(r => r.Id == reservationId, ct);
+        if (reservation is null)
+        {
+            return Result<IReadOnlyList<AssignableRoomDto>>.Failure("Reservation not found.", ResultErrorType.NotFound);
+        }
+
+        var conflictingRoomIds = await ConflictingRoomIdsAsync(reservation, excludeReservationId: reservationId, ct);
+
+        var rooms = await db.Rooms.AsNoTracking()
+            .Where(r => r.PropertyId == reservation.PropertyId && r.RoomTypeId == reservation.RoomTypeId
+                        && !r.IsOutOfOrder && !conflictingRoomIds.Contains(r.Id))
+            .OrderBy(r => r.Number)
+            .Select(r => new AssignableRoomDto(r.Id, r.Number, r.Floor))
+            .ToListAsync(ct);
+
+        return Result<IReadOnlyList<AssignableRoomDto>>.Success(rooms);
+    }
+
+    public async Task<Result<ReservationDto>> AssignRoomAsync(Guid reservationId, Guid roomId, CancellationToken ct = default)
+    {
+        var reservation = await db.Reservations.AsNoTracking().FirstOrDefaultAsync(r => r.Id == reservationId, ct);
+        if (reservation is null)
+        {
+            return Result<ReservationDto>.Failure("Reservation not found.", ResultErrorType.NotFound);
+        }
+
+        if (reservation.Status is not (Domain.Enums.ReservationStatus.Confirmed or Domain.Enums.ReservationStatus.CheckedIn))
+        {
+            return Result<ReservationDto>.Failure(
+                "A room can only be assigned to a confirmed or checked-in reservation.", ResultErrorType.Conflict);
+        }
+
+        var room = await db.Rooms.AsNoTracking().FirstOrDefaultAsync(r => r.Id == roomId && r.PropertyId == reservation.PropertyId, ct);
+        if (room is null)
+        {
+            return Result<ReservationDto>.Failure("Room not found for this property.", ResultErrorType.NotFound);
+        }
+
+        if (room.RoomTypeId != reservation.RoomTypeId)
+        {
+            return Result<ReservationDto>.Failure("Room does not match the reservation's room type.", ResultErrorType.Validation);
+        }
+
+        if (room.IsOutOfOrder)
+        {
+            return Result<ReservationDto>.Failure("Room is out of order.", ResultErrorType.Conflict);
+        }
+
+        var conflictingRoomIds = await ConflictingRoomIdsAsync(reservation, excludeReservationId: reservationId, ct);
+        if (conflictingRoomIds.Contains(roomId))
+        {
+            return Result<ReservationDto>.Failure(
+                "Room is already assigned to another reservation during this stay.", ResultErrorType.Conflict);
+        }
+
+        var existing = await db.RoomAssignments.FirstOrDefaultAsync(a => a.ReservationId == reservationId, ct);
+        if (existing is not null)
+        {
+            db.RoomAssignments.Remove(existing);
+        }
+
+        db.RoomAssignments.Add(RoomAssignment.Create(reservationId, roomId));
+        await db.SaveChangesAsync(ct);
+
+        return await GetByIdAsync(reservationId, ct);
+    }
+
+    /// <summary>Rooms already assigned to some other still-active (Confirmed/CheckedIn) reservation whose stay overlaps this one's — a half-open [CheckIn, CheckOut) interval overlap, same convention as the inventory ledger.</summary>
+    private async Task<HashSet<Guid>> ConflictingRoomIdsAsync(Reservation reservation, Guid excludeReservationId, CancellationToken ct) =>
+        (await db.RoomAssignments.AsNoTracking()
+            .Join(db.Reservations, a => a.ReservationId, r => r.Id, (a, r) => new { a.RoomId, r })
+            .Where(x => x.r.Id != excludeReservationId
+                        && (x.r.Status == Domain.Enums.ReservationStatus.Confirmed || x.r.Status == Domain.Enums.ReservationStatus.CheckedIn)
+                        && x.r.CheckInDate < reservation.CheckOutDate && x.r.CheckOutDate > reservation.CheckInDate)
+            .Select(x => x.RoomId)
+            .ToListAsync(ct)).ToHashSet();
 
     private async Task<Result> ApplyTransitionAsync(Guid reservationId, Action<Reservation> transition, CancellationToken ct)
     {

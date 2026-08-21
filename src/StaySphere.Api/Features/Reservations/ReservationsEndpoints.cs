@@ -15,5 +15,6 @@ public static class ReservationsEndpoints
         group.MapCheckInReservation();
         group.MapCheckOutReservation();
         group.MapCancelReservation();
+        group.MapAssignRoom();
     }
 }

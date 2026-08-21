@@ -35,7 +35,13 @@ public record ReservationNightDto(DateOnly Date, decimal PriceAmount, string Pri
 public record ReservationDto(
     Guid Id, string ConfirmationCode, Guid PropertyId, Guid RoomTypeId, Guid GuestId,
     string GuestFullName, DateOnly CheckInDate, DateOnly CheckOutDate, int RoomCount,
-    string Status, IReadOnlyList<ReservationNightDto> Nights);
+    string Status, IReadOnlyList<ReservationNightDto> Nights,
+    Guid? AssignedRoomId = null, string? AssignedRoomNumber = null);
+
+/// <summary>A physical room that could be assigned to a reservation — same room type, in the property, not out of order, and not already assigned to another active reservation over an overlapping date range.</summary>
+public record AssignableRoomDto(Guid Id, string Number, int Floor);
+
+public record AssignRoomRequest([Required] Guid RoomId);
 
 public record AvailabilityQuery(
     [Required] Guid PropertyId, [Required] DateOnly CheckInDate, [Required] DateOnly CheckOutDate);

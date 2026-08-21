@@ -39,6 +39,38 @@ else
                     </MudSimpleTable>
                 }
 
+                @if (reservation.Status is "Confirmed" or "CheckedIn")
+                {
+                    <MudDivider Class="my-3" />
+                    <MudText Typo="Typo.h6" Class="mb-2">Room assignment</MudText>
+                    @if (dto?.AssignedRoomNumber is not null)
+                    {
+                        <MudChip T="string" Color="Color.Success" Size="Size.Small" Class="mb-2">Room @dto.AssignedRoomNumber</MudChip>
+                    }
+                    else
+                    {
+                        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">No physical room assigned yet.</MudAlert>
+                    }
+                    <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Center">
+                        <MudSelect T="Guid?" Label="Room" @bind-Value="selectedRoomId" Dense="true" Style="min-width:180px">
+                            @if (assignableRooms is not null)
+                            {
+                                @foreach (var room in assignableRooms)
+                                {
+                                    <MudSelectItem T="Guid?" Value="@((Guid?)room.Id)">Room @room.Number (floor @room.Floor)</MudSelectItem>
+                                }
+                            }
+                        </MudSelect>
+                        <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="AssignRoomAsync" Disabled="selectedRoomId is null">
+                            @(dto?.AssignedRoomNumber is null ? "Assign" : "Reassign")
+                        </MudButton>
+                    </MudStack>
+                    @if (assignableRooms is { Count: 0 })
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-1">No rooms of this type are currently free for these dates.</MudText>
+                    }
+                }
+
                 <MudDivider Class="my-3" />
                 <MudStack Row="true" Spacing="2" Class="mt-2">
                     @if (reservation.Status == "Pending")
@@ -137,17 +169,45 @@ else
     [Parameter] public Guid ReservationId { get; set; }
 
     private ViewModels.ReservationViewModel? reservation;
+    private ReservationDto? dto;
     private IReadOnlyList<ReservationNightDto>? nights;
     private FolioDto? folio;
+    private IReadOnlyList<AssignableRoomDto>? assignableRooms;
+    private Guid? selectedRoomId;
 
     protected override async Task OnParametersSetAsync() => await LoadAsync();
 
     private async Task LoadAsync()
     {
-        var dto = await Api.GetReservationAsync(ReservationId);
+        dto = await Api.GetReservationAsync(ReservationId);
         reservation = dto?.Adapt<ViewModels.ReservationViewModel>();
         nights = dto?.Nights;
         folio = await Api.GetFolioByReservationAsync(ReservationId);
+
+        if (dto is not null && dto.Status is "Confirmed" or "CheckedIn")
+        {
+            assignableRooms = await Api.GetAssignableRoomsAsync(ReservationId);
+            selectedRoomId = dto.AssignedRoomId;
+        }
+        else
+        {
+            assignableRooms = null;
+        }
+    }
+
+    private async Task AssignRoomAsync()
+    {
+        if (selectedRoomId is null)
+        {
+            return;
+        }
+
+        var (updated, error) = await Api.AssignRoomAsync(ReservationId, selectedRoomId.Value);
+        Snackbar.Add(updated is not null ? "Room assigned." : error ?? "Room assignment failed.", updated is not null ? Severity.Success : Severity.Error);
+        if (updated is not null)
+        {
+            await LoadAsync();
+        }
     }
 
     private async Task ConfirmAsync() => await RunActionAsync(Api.ConfirmReservationAsync, "Reservation confirmed.");
