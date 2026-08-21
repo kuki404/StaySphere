@@ -1,6 +1,8 @@
 using StaySphere.Api.Extensions;
 using StaySphere.Api.Features.Auth;
+using StaySphere.Api.Features.Guests;
 using StaySphere.Api.Features.Housekeeping;
+using StaySphere.Api.Features.Inventory;
 using StaySphere.Api.Features.Maintenance;
 using StaySphere.Api.Features.NightAudit;
 using StaySphere.Api.Features.Payments;
@@ -41,6 +43,8 @@ builder.Services.AddSingleton<IPaymentGateway, SimulatedPaymentGateway>();
 builder.Services.AddScoped<INightAuditService, NightAuditService>();
 builder.Services.AddHostedService<NightAuditBackgroundService>();
 builder.Services.AddScoped<IReportingService, ReportingService>();
+builder.Services.AddScoped<IGuestService, GuestService>();
+builder.Services.AddScoped<IInventoryService, InventoryService>();
 builder.Services.AddSignalR();
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
@@ -97,6 +101,8 @@ app.MapPayments();
 app.MapNightAudit();
 app.MapReports();
 app.MapProperties();
+app.MapGuests();
+app.MapInventory();
 app.MapHub<HousekeepingHub>("/hubs/housekeeping");
 
 app.MapAppHealthChecks();

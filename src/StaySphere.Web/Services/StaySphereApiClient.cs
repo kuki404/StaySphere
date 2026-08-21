@@ -108,6 +108,23 @@ public class StaySphereApiClient(HttpClient http, AuthSession session)
         return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<ReservationDto>() : null;
     }
 
+    public async Task<IReadOnlyList<AssignableRoomDto>?> GetAssignableRoomsAsync(Guid reservationId)
+    {
+        var response = await SendAsync(HttpMethod.Get, $"api/reservations/{reservationId}/assignable-rooms");
+        return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<IReadOnlyList<AssignableRoomDto>>() : null;
+    }
+
+    public async Task<(ReservationDto? Value, string? Error)> AssignRoomAsync(Guid reservationId, Guid roomId)
+    {
+        var response = await SendAsync(HttpMethod.Post, $"api/reservations/{reservationId}/room-assignment", new AssignRoomRequest(roomId));
+        if (!response.IsSuccessStatusCode)
+        {
+            return (null, await ReadErrorAsync(response));
+        }
+
+        return (await response.Content.ReadFromJsonAsync<ReservationDto>(), null);
+    }
+
     public Task<bool> ConfirmReservationAsync(Guid id) => PostActionAsync($"api/reservations/{id}/confirm");
     public Task<bool> CheckInReservationAsync(Guid id) => PostActionAsync($"api/reservations/{id}/check-in");
     public Task<bool> CheckOutReservationAsync(Guid id) => PostActionAsync($"api/reservations/{id}/check-out");
@@ -301,6 +318,50 @@ public class StaySphereApiClient(HttpClient http, AuthSession session)
     {
         var response = await SendAsync(HttpMethod.Get, $"api/properties/{propertyId}/reports/occupancy/export?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}");
         return response.IsSuccessStatusCode ? await response.Content.ReadAsByteArrayAsync() : null;
+    }
+
+    // ---- Guests ----
+
+    public async Task<PagedResult<GuestSummaryDto>?> SearchGuestsAsync(Guid propertyId, string? search = null, int page = 1, int pageSize = 20)
+    {
+        var url = $"api/guests?propertyId={propertyId}&page={page}&pageSize={pageSize}";
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            url += $"&search={Uri.EscapeDataString(search)}";
+        }
+
+        var response = await SendAsync(HttpMethod.Get, url);
+        return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<PagedResult<GuestSummaryDto>>() : null;
+    }
+
+    public async Task<GuestProfileDto?> GetGuestProfileAsync(Guid propertyId, Guid guestId)
+    {
+        var response = await SendAsync(HttpMethod.Get, $"api/guests/{guestId}?propertyId={propertyId}");
+        return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<GuestProfileDto>() : null;
+    }
+
+    public async Task<(GuestProfileDto? Value, string? Error)> UpdateGuestAsync(Guid guestId, UpdateGuestRequest request)
+    {
+        var response = await SendAsync(HttpMethod.Put, $"api/guests/{guestId}", request);
+        if (!response.IsSuccessStatusCode)
+        {
+            return (null, await ReadErrorAsync(response));
+        }
+
+        return (await response.Content.ReadFromJsonAsync<GuestProfileDto>(), null);
+    }
+
+    // ---- Inventory ----
+
+    public async Task<(AdjustAllotmentResultDto? Value, string? Error)> AdjustAllotmentAsync(AdjustAllotmentRequest request)
+    {
+        var response = await SendAsync(HttpMethod.Post, "api/inventory/allotment", request);
+        if (!response.IsSuccessStatusCode)
+        {
+            return (null, await ReadErrorAsync(response));
+        }
+
+        return (await response.Content.ReadFromJsonAsync<AdjustAllotmentResultDto>(), null);
     }
 
     // ---- Internals ----

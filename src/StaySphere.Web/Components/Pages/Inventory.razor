@@ -1,0 +1,99 @@
+@page "/inventory"
+@attribute [Authorize]
+@inject StaySphereApiClient Api
+@inject PropertyState PropertyState
+@inject ISnackbar Snackbar
+
+<PageTitle>Inventory – StaySphere</PageTitle>
+<HeadContent><meta name="robots" content="noindex" /></HeadContent>
+
+<MudText Typo="Typo.h4" Class="mb-2">Inventory</MudText>
+<MudText Typo="Typo.body2" Class="mb-4" Color="Color.Secondary">
+    Extend how far a room type's availability ledger reaches, or adjust the allotment for a date range.
+</MudText>
+
+<MudPaper Class="pa-4 ss-tile" Elevation="1" MaxWidth="640px">
+    <MudGrid>
+        <MudItem xs="12">
+            <MudSelect T="Guid?" Label="Room type" @bind-Value="selectedRoomTypeId">
+                @if (roomTypes is not null)
+                {
+                    @foreach (var rt in roomTypes)
+                    {
+                        <MudSelectItem T="Guid?" Value="@((Guid?)rt.RoomTypeId)">@rt.RoomTypeName</MudSelectItem>
+                    }
+                }
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="6">
+            <MudDatePicker Label="From date" @bind-Date="fromDate" />
+        </MudItem>
+        <MudItem xs="6">
+            <MudDatePicker Label="To date" @bind-Date="toDate" />
+        </MudItem>
+        <MudItem xs="12">
+            <MudNumericField T="int" Label="Allotment delta (0 to only extend the ledger)" @bind-Value="delta" />
+        </MudItem>
+        <MudItem xs="12">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SubmitAsync" Disabled="submitting || selectedRoomTypeId is null">
+                Apply
+            </MudButton>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+@if (lastResult is not null)
+{
+    <MudAlert Severity="Severity.Success" Class="mt-4">
+        @lastResult.RowsCreated row(s) created, @lastResult.RowsAdjusted row(s) adjusted.
+    </MudAlert>
+}
+
+@code {
+    private IReadOnlyList<RoomTypeAvailabilityDto>? roomTypes;
+    private Guid? selectedRoomTypeId;
+    private DateTime? fromDate = DateTime.Today;
+    private DateTime? toDate = DateTime.Today.AddDays(90);
+    private int delta;
+    private bool submitting;
+    private AdjustAllotmentResultDto? lastResult;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            return;
+        }
+
+        // GetAvailabilityAsync doubles as the room-type directory here — there's no dedicated
+        // "list room types" endpoint, and every room type sellable at this property already
+        // shows up in a wide-enough availability window.
+        roomTypes = await Api.GetAvailabilityAsync(PropertyState.Current.Id, DateOnly.FromDateTime(DateTime.Today), DateOnly.FromDateTime(DateTime.Today.AddDays(1)));
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (PropertyState.Current is null || selectedRoomTypeId is null || fromDate is null || toDate is null)
+        {
+            return;
+        }
+
+        submitting = true;
+        var request = new AdjustAllotmentRequest(
+            PropertyState.Current.Id, selectedRoomTypeId.Value,
+            DateOnly.FromDateTime(fromDate.Value), DateOnly.FromDateTime(toDate.Value), delta);
+
+        var (result, error) = await Api.AdjustAllotmentAsync(request);
+        submitting = false;
+
+        if (result is not null)
+        {
+            lastResult = result;
+            Snackbar.Add("Inventory updated.", Severity.Success);
+        }
+        else
+        {
+            Snackbar.Add(error ?? "Failed to adjust inventory.", Severity.Error);
+        }
+    }
+}
