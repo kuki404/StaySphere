@@ -13,6 +13,9 @@ public interface IReservationService
 
     Task<FrontDeskSummaryDto> GetFrontDeskSummaryAsync(Guid propertyId, DateOnly businessDate, CancellationToken ct = default);
 
+    /// <summary>The general reservations list — every filter optional. This is what makes a Pending booking findable at all outside the front-desk dashboard's Confirmed-only arrivals tile.</summary>
+    Task<PagedResult<ReservationSummaryDto>> ListAsync(ListReservationsQuery query, CancellationToken ct = default);
+
     Task<Result<ReservationDto>> GetByIdAsync(Guid reservationId, CancellationToken ct = default);
 
     Task<Result> ConfirmAsync(Guid reservationId, CancellationToken ct = default);

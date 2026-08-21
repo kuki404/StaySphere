@@ -43,21 +43,26 @@ public class Room : IHasTenant
     }
 
     /// <summary>
-    /// Forward-only housekeeping state machine: Dirty -> Cleaning -> Clean -> Inspected. A room
-    /// returns to Dirty only via <see cref="MarkDirtyAfterCheckout"/>, never as a "back" transition
-    /// from this method.
+    /// Housekeeping state machine: Dirty -> Cleaning -> Clean -> Inspected, plus two explicit
+    /// resets back to Dirty — from Inspected (a new guest checked into/used the room after it was
+    /// signed off, or the previous sign-off is being redone) and from Cleaning (the clean was
+    /// abandoned partway through). Without a reset, a room that reaches Inspected could never be
+    /// worked on again outside an actual checkout (<see cref="MarkDirtyAfterCheckout"/>) — every
+    /// other transition remains forward-only and rejected.
     /// </summary>
     public void AdvanceHousekeeping(HousekeepingStatus next)
     {
-        var isValidForwardStep = (HousekeepingStatus, next) switch
+        var isValidStep = (HousekeepingStatus, next) switch
         {
             (HousekeepingStatus.Dirty, HousekeepingStatus.Cleaning) => true,
             (HousekeepingStatus.Cleaning, HousekeepingStatus.Clean) => true,
             (HousekeepingStatus.Clean, HousekeepingStatus.Inspected) => true,
+            (HousekeepingStatus.Inspected, HousekeepingStatus.Dirty) => true,
+            (HousekeepingStatus.Cleaning, HousekeepingStatus.Dirty) => true,
             _ => false
         };
 
-        if (!isValidForwardStep)
+        if (!isValidStep)
         {
             throw new DomainException($"Cannot move housekeeping status from '{HousekeepingStatus}' to '{next}'.");
         }

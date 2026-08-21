@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using StaySphere.Application.Common;
 using StaySphere.Application.Dtos;
 
 namespace StaySphere.Web.Services;
@@ -72,6 +73,32 @@ public class StaySphereApiClient(HttpClient http, AuthSession session)
     {
         var response = await SendAsync(HttpMethod.Get, $"api/reservations/front-desk?propertyId={propertyId}&businessDate={businessDate:yyyy-MM-dd}");
         return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<FrontDeskSummaryDto>() : null;
+    }
+
+    public async Task<PagedResult<ReservationSummaryDto>?> ListReservationsAsync(
+        Guid propertyId, string? status = null, DateOnly? checkInFrom = null, DateOnly? checkInTo = null,
+        string? search = null, int page = 1, int pageSize = 20)
+    {
+        var url = $"api/reservations?propertyId={propertyId}&page={page}&pageSize={pageSize}";
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            url += $"&status={Uri.EscapeDataString(status)}";
+        }
+        if (checkInFrom is not null)
+        {
+            url += $"&checkInFrom={checkInFrom:yyyy-MM-dd}";
+        }
+        if (checkInTo is not null)
+        {
+            url += $"&checkInTo={checkInTo:yyyy-MM-dd}";
+        }
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            url += $"&search={Uri.EscapeDataString(search)}";
+        }
+
+        var response = await SendAsync(HttpMethod.Get, url);
+        return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<PagedResult<ReservationSummaryDto>>() : null;
     }
 
     public async Task<ReservationDto?> GetReservationAsync(Guid id)

@@ -184,6 +184,54 @@ public class ReservationService(
         return new FrontDeskSummaryDto(arrivals, inHouse, departures);
     }
 
+    public async Task<PagedResult<ReservationSummaryDto>> ListAsync(ListReservationsQuery query, CancellationToken ct = default)
+    {
+        var filtered = db.Reservations.AsNoTracking().Where(r => r.PropertyId == query.PropertyId);
+
+        if (!string.IsNullOrWhiteSpace(query.Status) && Enum.TryParse<Domain.Enums.ReservationStatus>(query.Status, out var status))
+        {
+            filtered = filtered.Where(r => r.Status == status);
+        }
+
+        if (query.CheckInFrom is not null)
+        {
+            filtered = filtered.Where(r => r.CheckInDate >= query.CheckInFrom);
+        }
+
+        if (query.CheckInTo is not null)
+        {
+            filtered = filtered.Where(r => r.CheckInDate <= query.CheckInTo);
+        }
+
+        // Ordering before the Guest join, not after: EF Core has repeatedly failed to translate an
+        // OrderBy applied to a positional-record projection built from a Join in this codebase
+        // (GetShiftsForWeekAsync, GetEmployeesAsync both hit this) — caught only at query-execution
+        // time, never by `dotnet build`. Keeping the order-by upstream of every join avoids it.
+        var joined = filtered
+            .OrderByDescending(r => r.CreatedAtUtc)
+            // Guest.FullName is a computed C# property ($"{FirstName} {LastName}"), not a mapped
+            // column, so it can't appear inside a translated Where — EF threw
+            // InvalidOperationException at query-execution time (not caught by `dotnet build`)
+            // the first time this search was actually run. FirstName/LastName are real columns.
+            .Join(db.Guests, r => r.GuestId, g => g.Id, (r, g) => new { r, g.FirstName, g.LastName, FullName = g.FirstName + " " + g.LastName });
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            var term = query.Search.Trim();
+            joined = joined.Where(x => x.FirstName.Contains(term) || x.LastName.Contains(term) || x.r.ConfirmationCode.Contains(term));
+        }
+
+        var totalCount = await joined.CountAsync(ct);
+        var paging = query.ToPagedRequest();
+
+        var items = await joined
+            .Skip(paging.Skip).Take(paging.PageSize)
+            .Select(x => new ReservationSummaryDto(x.r.Id, x.r.ConfirmationCode, x.FullName, x.r.CheckInDate, x.r.CheckOutDate, x.r.RoomCount, x.r.Status.ToString()))
+            .ToListAsync(ct);
+
+        return new PagedResult<ReservationSummaryDto>(items, totalCount, paging.Page, paging.PageSize);
+    }
+
     public async Task<Result<ReservationDto>> GetByIdAsync(Guid reservationId, CancellationToken ct = default)
     {
         var reservation = await db.Reservations.AsNoTracking().FirstOrDefaultAsync(r => r.Id == reservationId, ct);

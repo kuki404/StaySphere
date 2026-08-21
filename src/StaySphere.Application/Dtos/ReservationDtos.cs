@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using StaySphere.Application.Common;
 
 namespace StaySphere.Application.Dtos;
 
@@ -48,3 +49,16 @@ public record ReservationSummaryDto(
 /// <summary>The front desk dashboard's three buckets for one business date — arrivals not yet checked in, everyone currently in-house, and the subset of in-house guests due out today.</summary>
 public record FrontDeskSummaryDto(
     IReadOnlyList<ReservationSummaryDto> Arrivals, IReadOnlyList<ReservationSummaryDto> InHouse, IReadOnlyList<ReservationSummaryDto> Departures);
+
+/// <summary>
+/// The general-purpose reservations list — the screen that was missing entirely. Every filter is
+/// optional: with none set, this returns every reservation for the property, newest first, so a
+/// Pending booking that the front-desk dashboard's Confirmed-only arrivals tile can't show is
+/// always findable here.
+/// </summary>
+public record ListReservationsQuery(
+    [Required] Guid PropertyId, string? Status = null, DateOnly? CheckInFrom = null, DateOnly? CheckInTo = null,
+    string? Search = null, int Page = 1, int PageSize = 20)
+{
+    public PagedRequest ToPagedRequest() => new(Page, PageSize);
+}

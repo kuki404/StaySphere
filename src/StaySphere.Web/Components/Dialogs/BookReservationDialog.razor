@@ -5,6 +5,9 @@
             <MudAlert Severity="Severity.Success" Class="mb-3">
                 Booked! Confirmation code <strong>@confirmationCode</strong>.
             </MudAlert>
+            <MudText Typo="Typo.body2">
+                It's still <strong>Pending</strong> — <MudLink Href="@($"/reservations/{createdReservationId}")">open it to confirm</MudLink>.
+            </MudText>
         }
         else
         {
@@ -52,6 +55,7 @@
     private string email = string.Empty;
     private string? errorMessage;
     private string? confirmationCode;
+    private Guid createdReservationId;
     private bool submitting;
 
     private async Task SubmitAsync()
@@ -71,6 +75,7 @@
         }
 
         confirmationCode = reservation.ConfirmationCode;
+        createdReservationId = reservation.Id;
     }
 
     private void Cancel() => MudDialog.Cancel();

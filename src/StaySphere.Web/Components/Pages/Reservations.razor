@@ -1,0 +1,131 @@
+@page "/reservations"
+@attribute [Authorize]
+@inject StaySphereApiClient Api
+@inject PropertyState PropertyState
+
+<PageTitle>Reservations – StaySphere</PageTitle>
+<HeadContent><meta name="robots" content="noindex" /></HeadContent>
+
+<MudText Typo="Typo.h4" Class="mb-4">Reservations</MudText>
+
+<MudPaper Class="pa-4 mb-4 ss-tile" Elevation="1">
+    <MudGrid>
+        <MudItem xs="12" sm="4">
+            <MudTextField T="string" Label="Search guest or confirmation code" @bind-Value="search" Immediate="false"
+                         OnKeyDown="@(async e => { if (e.Key == "Enter") await SearchAsync(); })" />
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudSelect T="string" Label="Status" @bind-Value="status" Clearable="true">
+                <MudSelectItem Value="@("Pending")">Pending</MudSelectItem>
+                <MudSelectItem Value="@("Confirmed")">Confirmed</MudSelectItem>
+                <MudSelectItem Value="@("CheckedIn")">Checked in</MudSelectItem>
+                <MudSelectItem Value="@("CheckedOut")">Checked out</MudSelectItem>
+                <MudSelectItem Value="@("Cancelled")">Cancelled</MudSelectItem>
+                <MudSelectItem Value="@("NoShow")">No-show</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" sm="3">
+            <MudDatePicker Label="Check-in from" @bind-Date="checkInFrom" />
+        </MudItem>
+        <MudItem xs="12" sm="2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="SearchAsync" FullWidth="true">Search</MudButton>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+@if (results is null)
+{
+    <MudSkeleton Height="300px" Class="ss-tile" />
+}
+else
+{
+    <MudTable Items="results.Items" Hover="true" Elevation="1">
+        <HeaderContent>
+            <MudTh>Guest</MudTh>
+            <MudTh>Confirmation</MudTh>
+            <MudTh>Check-in</MudTh>
+            <MudTh>Check-out</MudTh>
+            <MudTh>Rooms</MudTh>
+            <MudTh>Status</MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Guest"><MudLink Href="@($"/reservations/{context.Id}")">@context.GuestFullName</MudLink></MudTd>
+            <MudTd DataLabel="Confirmation">@context.ConfirmationCode</MudTd>
+            <MudTd DataLabel="Check-in">@context.CheckInDate.ToString("MMM d, yyyy")</MudTd>
+            <MudTd DataLabel="Check-out">@context.CheckOutDate.ToString("MMM d, yyyy")</MudTd>
+            <MudTd DataLabel="Rooms">@context.RoomCount</MudTd>
+            <MudTd DataLabel="Status"><MudChip T="string" Size="Size.Small" Color="@StatusColor(context.Status)">@context.Status</MudChip></MudTd>
+        </RowTemplate>
+    </MudTable>
+
+    @if (results.Items.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info" Class="mt-3">No reservations match these filters.</MudAlert>
+    }
+    else
+    {
+        <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center" Class="mt-3">
+            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                Page @results.Page of @Math.Max(1, results.TotalPages) · @results.TotalCount total
+            </MudText>
+            <MudStack Row="true" Spacing="2">
+                <MudButton Size="Size.Small" Disabled="@(page <= 1)" OnClick="@(() => ChangePageAsync(page - 1))">Previous</MudButton>
+                <MudButton Size="Size.Small" Disabled="@(page >= results.TotalPages)" OnClick="@(() => ChangePageAsync(page + 1))">Next</MudButton>
+            </MudStack>
+        </MudStack>
+    }
+}
+
+@code {
+    private string? search;
+    private string? status;
+    private DateTime? checkInFrom;
+    private int page = 1;
+    private StaySphere.Application.Common.PagedResult<ReservationSummaryDto>? results;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            await PropertyState.InitializeAsync();
+        }
+
+        await LoadAsync();
+    }
+
+    private Task SearchAsync()
+    {
+        page = 1;
+        return LoadAsync();
+    }
+
+    private Task ChangePageAsync(int newPage)
+    {
+        page = newPage;
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            return;
+        }
+
+        results = await Api.ListReservationsAsync(
+            PropertyState.Current.Id, status,
+            checkInFrom is null ? null : DateOnly.FromDateTime(checkInFrom.Value),
+            null, search, page);
+    }
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "Pending" => Color.Warning,
+        "Confirmed" => Color.Info,
+        "CheckedIn" => Color.Primary,
+        "CheckedOut" => Color.Success,
+        "Cancelled" => Color.Default,
+        "NoShow" => Color.Error,
+        _ => Color.Default
+    };
+}

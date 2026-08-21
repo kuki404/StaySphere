@@ -7,6 +7,7 @@ public static class ReservationsEndpoints
         var group = app.MapGroup("/api/reservations");
 
         group.MapCreateReservation();
+        group.MapListReservations();
         group.MapGetAvailability();
         group.MapGetFrontDeskSummary();
         group.MapGetReservation();

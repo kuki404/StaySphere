@@ -1,9 +1,11 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
 using StaySphere.Api.Extensions;
 using StaySphere.Application.Dtos;
 using StaySphere.Application.Services;
 using StaySphere.Domain.Enums;
+using StaySphere.Infrastructure.Persistence;
 
 namespace StaySphere.Api.Features.Maintenance;
 
@@ -59,15 +61,38 @@ public static class MaintenanceEndpoints
         return TypedResults.Ok(await service.GetOpenTicketsAsync(propertyId, ct));
     }
 
-    private static async Task<IResult> Assign(Guid id, Guid userId, IMaintenanceService service, CancellationToken ct)
+    private static async Task<IResult> Assign(
+        Guid id, Guid userId, IMaintenanceService service, StaySphereDbContext db,
+        IAuthorizationService authorizationService, ClaimsPrincipal user, CancellationToken ct)
     {
+        if (!await IsAuthorizedForTicketAsync(db, authorizationService, user, id, ct))
+        {
+            return TypedResults.Forbid();
+        }
+
         var result = await service.AssignAsync(id, userId, ct);
         return result.Succeeded ? TypedResults.NoContent() : result.ToProblem();
     }
 
-    private static async Task<IResult> Resolve(Guid id, IMaintenanceService service, CancellationToken ct)
+    private static async Task<IResult> Resolve(
+        Guid id, IMaintenanceService service, StaySphereDbContext db,
+        IAuthorizationService authorizationService, ClaimsPrincipal user, CancellationToken ct)
     {
+        if (!await IsAuthorizedForTicketAsync(db, authorizationService, user, id, ct))
+        {
+            return TypedResults.Forbid();
+        }
+
         var result = await service.ResolveAsync(id, ct);
         return result.Succeeded ? TypedResults.NoContent() : result.ToProblem();
+    }
+
+    private static async Task<bool> IsAuthorizedForTicketAsync(
+        StaySphereDbContext db, IAuthorizationService authorizationService, ClaimsPrincipal user, Guid ticketId, CancellationToken ct)
+    {
+        var propertyId = await db.MaintenanceTickets.AsNoTracking()
+            .Where(t => t.Id == ticketId).Select(t => (Guid?)t.PropertyId).FirstOrDefaultAsync(ct);
+
+        return propertyId is not null && await authorizationService.IsAuthorizedForPropertyAsync(user, propertyId.Value, StaffRole.Maintenance);
     }
 }
