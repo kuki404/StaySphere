@@ -19,6 +19,17 @@ public static class SchedulingEndpoints
             .Produces<IReadOnlyList<EmployeeDto>>()
             .Produces(StatusCodes.Status403Forbidden);
 
+        // Self-serve lookup, deliberately not Manager-gated like GetEmployees — any staff member
+        // needs to find their own Employee row to clock themselves in/out.
+        group.MapGet("/employees/me", GetMyEmployee)
+            .Produces<EmployeeDto?>()
+            .Produces(StatusCodes.Status403Forbidden);
+
+        group.MapGet("/time-entries/open", GetOpenTimeEntry)
+            .Produces<TimeEntryDto?>()
+            .Produces(StatusCodes.Status403Forbidden)
+            .Produces(StatusCodes.Status404NotFound);
+
         group.MapPost("/shifts", CreateShift)
             .Produces<ShiftDto>(StatusCodes.Status201Created)
             .Produces(StatusCodes.Status409Conflict)
@@ -55,6 +66,38 @@ public static class SchedulingEndpoints
         }
 
         return TypedResults.Ok(await service.GetEmployeesAsync(propertyId, ct));
+    }
+
+    private static async Task<IResult> GetMyEmployee(
+        Guid propertyId, ISchedulingService service,
+        IAuthorizationService authorizationService, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!await authorizationService.IsAuthorizedForPropertyAsync(user, propertyId, StaffRole.Housekeeper))
+        {
+            return TypedResults.Forbid();
+        }
+
+        return TypedResults.Ok(await service.GetMyEmployeeAsync(propertyId, user.GetUserId(), ct));
+    }
+
+    private static async Task<IResult> GetOpenTimeEntry(
+        Guid employeeId, ISchedulingService service, StaySphereDbContext db,
+        IAuthorizationService authorizationService, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var employee = await db.Employees.AsNoTracking()
+            .Where(e => e.Id == employeeId).Select(e => new { e.PropertyId, e.UserId }).FirstOrDefaultAsync(ct);
+        if (employee is null)
+        {
+            return TypedResults.NotFound(new { error = "Employee not found." });
+        }
+
+        var isSelf = employee.UserId == user.GetUserId();
+        if (!isSelf && !await authorizationService.IsAuthorizedForPropertyAsync(user, employee.PropertyId, StaffRole.Manager))
+        {
+            return TypedResults.Forbid();
+        }
+
+        return TypedResults.Ok(await service.GetOpenTimeEntryAsync(employeeId, ct));
     }
 
     // Manager minimum: rota planning and payroll-adjacent numbers are not a front-desk concern.

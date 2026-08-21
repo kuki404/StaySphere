@@ -11,6 +11,28 @@
 
 <MudText Typo="Typo.h4" Class="mb-4">Staff scheduling</MudText>
 
+@if (myEmployee is not null)
+{
+    <MudPaper Class="pa-4 mb-4 ss-tile" Elevation="1">
+        <MudStack Row="true" Justify="Justify.SpaceBetween" AlignItems="AlignItems.Center">
+            <div>
+                <MudText Typo="Typo.subtitle1">My shift</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    @(openTimeEntry is null ? "Not clocked in." : $"Clocked in at {openTimeEntry.ClockInUtc:HH:mm} UTC.")
+                </MudText>
+            </div>
+            @if (openTimeEntry is null)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="ClockInAsync" Disabled="clockBusy">Clock in</MudButton>
+            }
+            else
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="ClockOutAsync" Disabled="clockBusy">Clock out</MudButton>
+            }
+        </MudStack>
+    </MudPaper>
+}
+
 <MudPaper Class="pa-4 mb-4 ss-tile" Elevation="1">
     <MudGrid>
         <MudItem xs="12" sm="4">
@@ -93,6 +115,9 @@ else
     private List<ViewModels.ShiftViewModel>? shifts;
     private IReadOnlyList<LabourCostDto>? labourCost;
     private IReadOnlyList<EmployeeDto> employees = [];
+    private EmployeeDto? myEmployee;
+    private TimeEntryDto? openTimeEntry;
+    private bool clockBusy;
 
     protected override async Task OnInitializedAsync()
     {
@@ -101,8 +126,64 @@ else
             await PropertyState.InitializeAsync();
         }
 
+        // GetEmployeesAsync is Manager-gated, so a non-Manager viewer simply won't see the roster
+        // — that call failing (returning null) is expected for them, not an error.
         employees = await Api.GetEmployeesAsync(PropertyState.Current?.Id ?? Guid.Empty) ?? [];
+        await LoadMyShiftStateAsync();
         await LoadAsync();
+    }
+
+    private async Task LoadMyShiftStateAsync()
+    {
+        if (PropertyState.Current is null)
+        {
+            return;
+        }
+
+        myEmployee = await Api.GetMyEmployeeAsync(PropertyState.Current.Id);
+        openTimeEntry = myEmployee is null ? null : await Api.GetOpenTimeEntryAsync(myEmployee.Id);
+    }
+
+    private async Task ClockInAsync()
+    {
+        if (myEmployee is null)
+        {
+            return;
+        }
+
+        clockBusy = true;
+        var (value, error) = await Api.ClockInAsync(myEmployee.Id);
+        clockBusy = false;
+
+        if (value is null)
+        {
+            Snackbar.Add(error ?? "Could not clock in.", Severity.Error);
+            return;
+        }
+
+        openTimeEntry = value;
+        Snackbar.Add("Clocked in.", Severity.Success);
+    }
+
+    private async Task ClockOutAsync()
+    {
+        if (openTimeEntry is null)
+        {
+            return;
+        }
+
+        clockBusy = true;
+        var (value, error) = await Api.ClockOutAsync(openTimeEntry.Id);
+        clockBusy = false;
+
+        if (value is null)
+        {
+            Snackbar.Add(error ?? "Could not clock out.", Severity.Error);
+            return;
+        }
+
+        openTimeEntry = null;
+        Snackbar.Add("Clocked out.", Severity.Success);
     }
 
     private async Task LoadAsync()

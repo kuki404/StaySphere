@@ -25,6 +25,22 @@ public class SchedulingService(StaySphereDbContext db) : ISchedulingService
             .Join(db.Users, e => e.UserId, u => u.Id, (e, u) => new EmployeeDto(e.Id, u.DisplayName, e.Position, e.HourlyRate.Amount, e.HourlyRate.Currency))
             .ToListAsync(ct);
 
+    public async Task<EmployeeDto?> GetMyEmployeeAsync(Guid propertyId, Guid userId, CancellationToken ct = default) =>
+        await db.Employees.AsNoTracking()
+            .Where(e => e.PropertyId == propertyId && e.UserId == userId)
+            .Join(db.Users, e => e.UserId, u => u.Id, (e, u) => new EmployeeDto(e.Id, u.DisplayName, e.Position, e.HourlyRate.Amount, e.HourlyRate.Currency))
+            .FirstOrDefaultAsync(ct);
+
+    public async Task<TimeEntryDto?> GetOpenTimeEntryAsync(Guid employeeId, CancellationToken ct = default)
+    {
+        var entry = await db.TimeEntries.AsNoTracking()
+            .Where(t => t.EmployeeId == employeeId && t.ClockOutUtc == null)
+            .OrderByDescending(t => t.ClockInUtc)
+            .FirstOrDefaultAsync(ct);
+
+        return entry is null ? null : ToDto(entry);
+    }
+
     public async Task<Result<ShiftDto>> CreateShiftAsync(CreateShiftRequest request, CancellationToken ct = default)
     {
         var employee = await db.Employees.AsNoTracking()
