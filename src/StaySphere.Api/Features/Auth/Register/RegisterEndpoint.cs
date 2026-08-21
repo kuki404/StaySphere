@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Identity;
 using StaySphere.Application.Abstractions;
 using StaySphere.Application.Dtos;
+using StaySphere.Domain.Common;
 using StaySphere.Domain.Entities;
+using StaySphere.Domain.Enums;
 using StaySphere.Infrastructure.Identity;
 using StaySphere.Infrastructure.Persistence;
 
@@ -49,6 +51,18 @@ public static class RegisterEndpoint
                 ["registration"] = ["Could not complete registration with the details provided."]
             });
         }
+
+        // A Tenant + user alone is a dead end: every page reads PropertyState from
+        // GET /api/properties/mine, which is empty until a StaffAssignment exists somewhere. Seed
+        // one starter Property with the registering user as its Manager (plus the matching
+        // Employee row Scheduling needs to offer them as a pickable employee) so the account is
+        // immediately usable — same shape as DbInitializer's demo-tenant seeding, minus the demo
+        // rooms/rates, which the user can add themselves once inside the app.
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var property = Property.Create(tenant.Id, $"{request.TenantName} — Main Property", "UTC", "EUR", today);
+        db.Properties.Add(property);
+        db.StaffAssignments.Add(StaffAssignment.Create(tenant.Id, property.Id, user.Id, StaffRole.Manager));
+        db.Employees.Add(Employee.Create(tenant.Id, property.Id, user.Id, StaffRole.Manager.ToString(), new Money(28m, "EUR")));
 
         await db.SaveChangesAsync(ct);
 
