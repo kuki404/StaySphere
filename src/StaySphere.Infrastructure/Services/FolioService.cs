@@ -163,6 +163,42 @@ public class FolioService(StaySphereDbContext db, IPaymentGateway gateway, ILogg
             return Result<PaymentDto>.Failure("Payment not found.", ResultErrorType.NotFound);
         }
 
+        // Domain invariant (amount <= captured) is checked against the CURRENT tracked entity
+        // before anything is sent to the gateway, so an invalid request never even reaches it —
+        // but the entity is not mutated yet: Payment.Refund below runs again, for real, only
+        // after the gateway confirms the money actually moved.
+        if (payment.Status != PaymentStatus.Captured)
+        {
+            return Result<PaymentDto>.Failure("Only a captured payment can be refunded.", ResultErrorType.Conflict);
+        }
+
+        if (payment.RefundedAmount + new Domain.Common.Money(amount, payment.Amount.Currency) > payment.Amount)
+        {
+            return Result<PaymentDto>.Failure("Refund amount exceeds the captured payment amount.", ResultErrorType.Conflict);
+        }
+
+        GatewayResult gatewayResult;
+        try
+        {
+            gatewayResult = await gateway.RefundAsync(payment.ProviderReference, amount, payment.Amount.Currency, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Outcome unknown — never mark the payment refunded on an ambiguous result.
+            logger.LogError(ex, "Refund gateway call threw for payment {PaymentId}.", paymentId);
+            return Result<PaymentDto>.Failure("The refund could not be processed. Please retry.", ResultErrorType.Conflict);
+        }
+
+        if (!gatewayResult.Succeeded)
+        {
+            logger.LogWarning(
+                "Refund declined by gateway for payment {PaymentId}: {Reason}", paymentId, gatewayResult.FailureReason);
+            return Result<PaymentDto>.Failure(gatewayResult.FailureReason ?? "The refund was declined.", ResultErrorType.Conflict);
+        }
+
+        // Only now — with the gateway's confirmation in hand — does the payment get marked
+        // refunded. A failure or exception above returns before this line, so the payment's
+        // recorded state always matches what actually happened at the gateway.
         try
         {
             payment.Refund(new Domain.Common.Money(amount, payment.Amount.Currency));
@@ -172,7 +208,6 @@ public class FolioService(StaySphereDbContext db, IPaymentGateway gateway, ILogg
             return Result<PaymentDto>.Failure(ex.Message, ResultErrorType.Conflict);
         }
 
-        await gateway.RefundAsync(payment.ProviderReference, amount, payment.Amount.Currency, ct);
         await db.SaveChangesAsync(ct);
 
         return Result<PaymentDto>.Success(ToDto(payment));
